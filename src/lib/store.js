@@ -69,6 +69,8 @@ const empty = () => ({
   holidays: [], // { date, name }
   leaves: [], // solicitudes: { id, legajo, from, to, type, status: 'aprobada'|'pendiente'|'rechazada', exception, note, startTime?, endTime?, createdAt, updatedAt, updatedBy }
   vacGroups: [], // { id, name, max (0 = sin control), note, updatedAt, updatedBy }
+  cronos: [], // cronogramas por establecimiento: { id, name, est, weeks: {1: rows, 2: rows}, updatedAt, updatedBy }
+  cronoNov: [], // novedades del cronograma: { id, cron, date, key, type, t, who, forL, motivo, cuenta, h, nota, a, b, createdAt, updatedBy }
   tasks: [], // tareas y recordatorios: { id, legajo ('' = propia), text, due, note, done, doneAt, createdAt, updatedAt, updatedBy }
   settings: { ...DEFAULT_SETTINGS },
 });
@@ -312,6 +314,35 @@ export function deleteVacGroup(id) {
 export function removeLeave(id) {
   setState((s) => ({ ...s, leaves: s.leaves.filter((l) => l.id !== id) }));
 }
+
+/* ---------------- Cronogramas ---------------- */
+
+export function saveCrono(cron) {
+  setState((s) => {
+    const list = s.cronos || [];
+    const c = { id: cron.id || uid(), name: '', est: '', weeks: { 1: [], 2: [] }, ...cron, ...stamp() };
+    return { ...s, cronos: list.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? c : x)) : list.concat(c) };
+  });
+}
+
+/** Reemplaza varios cronogramas a la vez (armado automático, eliminar uno y limpiar referencias). */
+export function setCronos(cronos) {
+  const st = stamp();
+  setState((s) => {
+    const prev = new Map((s.cronos || []).map((c) => [c.id, c]));
+    return { ...s, cronos: cronos.map((c) => (JSON.stringify(prev.get(c.id)) === JSON.stringify(c) ? prev.get(c.id) : { ...c, ...st })) };
+  });
+}
+
+export function addCronoNov(n) {
+  setState((s) => ({ ...s, cronoNov: (s.cronoNov || []).concat({ id: uid(), createdAt: Date.now(), ...n, ...stamp() }) }));
+}
+
+export function removeCronoNov(pred) {
+  setState((s) => ({ ...s, cronoNov: (s.cronoNov || []).filter((n) => !pred(n)) }));
+}
+
+export const newId = uid;
 
 /* ---------------- Tareas y recordatorios ---------------- */
 

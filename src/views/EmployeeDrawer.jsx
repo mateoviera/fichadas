@@ -114,8 +114,15 @@ function Horario({ emp, state }) {
   const sch = state.schedules.find((s) => s.id === emp.scheduleId);
   const used = Object.values(state.employees).filter((e) => e.scheduleId && e.scheduleId === emp.scheduleId).length;
   const estName = (id) => state.establishments[id]?.name || '?';
+  const enCrono = (state.cronos || []).filter((c) => Object.values(c.weeks || {}).flat().some((r) => r.c.some((x) => x && typeof x === 'object' && x.l === emp.legajo)));
   return (
     <div className="stack">
+      {enCrono.length > 0 && (
+        <div className="notice">
+          Figura en el cronograma de <b>{enCrono.map((c) => c.name).join(', ')}</b>: en Fichadas se controla con sus turnos de cada día según el cronograma (con coberturas y cambios), no con el horario de acá.
+          {' '}<a className="linklike" href="#cronogramas">Ir a Cronogramas</a>
+        </div>
+      )}
       <label className="field">
         <span>Horario asignado</span>
         <select id="pd-sch" className="input" value={emp.scheduleId || ''} onChange={(e) => upsertEmployee(emp.legajo, { scheduleId: e.target.value })}>

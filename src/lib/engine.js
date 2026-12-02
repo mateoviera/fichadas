@@ -22,6 +22,7 @@ export const INFO_LABELS = {
   licencia: 'Licencia',
   temprana: 'Llegada temprana',
   extra: 'Horas extra',
+  doble: 'Doble turno',
   sin_horario: 'Sin horario asignado',
   manual: 'Fichada manual',
 };
@@ -67,8 +68,10 @@ function instancesForDay(schedule, dk) {
   if (dayCache.has(ck)) return dayCache.get(ck);
   const wd = weekday(dk);
   const res = [];
-  (schedule.blocks || []).forEach((b, idx) => {
-    const days = schedule.type === 'rotativo' ? [0, 1, 2, 3, 4, 5, 6] : b.days || [];
+  // Horario por cronograma: los turnos cambian día a día (byDate); el resto usa días de la semana.
+  const blocks = schedule.type === 'cronograma' ? schedule.byDate?.[dk] || [] : schedule.blocks || [];
+  blocks.forEach((b, idx) => {
+    const days = schedule.type === 'rotativo' || schedule.type === 'cronograma' ? [0, 1, 2, 3, 4, 5, 6] : b.days || [];
     if (!days.includes(wd)) return;
     const sMin = hmToMin(b.start);
     const dur = blockDuration(b);
@@ -129,7 +132,7 @@ export function analyzeEmployee({ punches, schedule, settings = DEFAULT_SETTINGS
   const matched = new Set();
   let rows = [];
 
-  const hasBlocks = schedule && (schedule.blocks || []).some((b) => blockDuration(b) > 0);
+  const hasBlocks = schedule && (schedule.type === 'cronograma' ? Object.values(schedule.byDate || {}).some((bs) => bs.length) : (schedule.blocks || []).some((b) => blockDuration(b) > 0));
 
   if (!hasBlocks) {
     // Sin horario: se empareja cada ingreso con la siguiente fichada del mismo establecimiento.
@@ -273,6 +276,27 @@ export function analyzeEmployee({ punches, schedule, settings = DEFAULT_SETTINGS
     rows[k] = makeRow({ inst: r.inst, entry: all[0], exit: all[all.length - 1], mids: all.slice(1, -1), S, holidays, leaves });
   }
   if (merged.size) rows = rows.filter((r) => !merged.has(r));
+
+  // Doble turno (16 h): entró al inicio de un turno y la fichada siguiente cae ~16 h después, cuando
+  // empieza el turno subsiguiente (ej. 06:00 y 22:00). Esa segunda fichada no es un ingreso al turno
+  // noche sino la salida: se toma como un solo turno con 8 h extra.
+  rows.sort((a, b) => sortTs(a) - sortTs(b));
+  const doubled = new Set();
+  for (let k = 0; k < rows.length - 1; k++) {
+    const a = rows[k];
+    if (!a.inst || !a.entry || a.exit || doubled.has(a)) continue;
+    const b = rows.slice(k + 1).find((o) => o.entry || o.exit);
+    const p = b && (b.entry || b.exit);
+    if (!b || !p || p === a.entry) continue;
+    const gap = p.t - a.entry.t;
+    const bIsStart = b.entry && !b.exit && (!b.inst || Math.abs(b.entry.t - b.inst.start) <= W);
+    if (gap < 14 * 3600 || gap > 18 * 3600 || !bIsStart || p.e !== a.entry.e) continue;
+    rows[k] = makeRow({ inst: a.inst, entry: a.entry, exit: p, mids: [...a.mids, ...b.mids], S, holidays, leaves });
+    rows[k].info.push('doble');
+    if (b.inst) { const again = b.inst; matched.delete(again.key); }
+    doubled.add(b);
+  }
+  if (doubled.size) rows = rows.filter((r) => !doubled.has(r));
 
   // Ausencias (solo horarios fijos: en rotativos no se sabe qué días le tocaba).
   // isCovered(dk, est) indica si hay archivos cargados que cubran ese día (evita falsas ausencias).

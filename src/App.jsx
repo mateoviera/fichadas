@@ -9,6 +9,7 @@ import Personal from './views/Personal.jsx';
 import Solicitudes from './views/Solicitudes.jsx';
 import Tareas from './views/Tareas.jsx';
 import Inicio from './views/Inicio.jsx';
+import Cronogramas from './views/Cronogramas.jsx';
 import CommandPalette from './components/CommandPalette.jsx';
 import { Icon } from './components/Icon.jsx';
 import Horarios from './views/Horarios.jsx';
@@ -22,6 +23,7 @@ const NAV = [
   ['personal', 'Personal', 'users'],
   ['fichadas', 'Fichadas', 'clock'],
   ['solicitudes', 'Licencias', 'calendar'],
+  ['cronogramas', 'Cronogramas', 'grid'],
   ['tareas', 'Tareas', 'check'],
 ];
 const CONFIG = [
@@ -159,6 +161,7 @@ function Main({ user }) {
           {tab === 'personal' && <Personal />}
           {tab === 'fichadas' && <Reporte />}
           {tab === 'solicitudes' && <Solicitudes />}
+          {tab === 'cronogramas' && <Cronogramas />}
           {tab === 'tareas' && <Tareas />}
           {tab === 'horarios' && <Horarios />}
           {tab === 'archivos' && <Archivos />}

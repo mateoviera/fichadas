@@ -194,7 +194,6 @@ function Stat({ label, value, tone = '', onClick, pressed, hint }) {
 function EmployeeBlock({ x, open, onToggle, onDetail, onPrint, state }) {
   const { emp, sch, rows, summary: s } = x;
   const issues = s.tarde + s.anticipada + s.incompleto + s.ausente;
-  const multiEst = (x.ests || []).length > 1;
   return (
     <section className="emp">
       <button className="emp-head" onClick={onToggle} aria-expanded={open}>
@@ -283,7 +282,7 @@ function EmployeeBlock({ x, open, onToggle, onDetail, onPrint, state }) {
             <table>
               <thead>
                 <tr>
-                  <th>Fecha</th><th>Horario</th><th>Entrada</th><th>Salida</th><th className="right">Horas</th><th>Estado</th>{multiEst && <th>Lugar</th>}
+                  <th>Fecha</th><th>Horario</th><th>Entrada</th><th>Salida</th><th className="right">Horas</th><th>Estado</th><th>Lugar</th>
                 </tr>
               </thead>
               <tbody>
@@ -310,7 +309,7 @@ function EmployeeBlock({ x, open, onToggle, onDetail, onPrint, state }) {
                         <CompleteMissing r={r} legajo={emp.legajo} />
                       </span>
                     </td>
-                    {multiEst && <td className="muted small nowrap">{state.establishments[r.est]?.name || ''}</td>}
+                    <td className="muted small nowrap">{state.establishments[r.est]?.name || ''}</td>
                   </tr>
                 ))}
               </tbody>

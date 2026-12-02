@@ -1,6 +1,7 @@
 import { analyzeEmployee, summarize, rotativoQuota, ISSUE_LABELS, INFO_LABELS } from './engine.js';
 import { punchesByLegajo } from './store.js';
 import { isFullDay } from './personal.js';
+import { cronoSchedules, cronoLeaves } from './cronograma.js';
 import { DAY, keyToTs, dateKey, fmtTime, fmtDate, fmtDuration, WEEKDAYS_SHORT, weekday } from './time.js';
 
 export const STATUS_FILTERS = [
@@ -27,6 +28,8 @@ function rowMatches(r, status) {
   }
 }
 
+let reportSeq = 0; // invalida la caché de turnos del motor en cada cálculo (los cronogramas cambian seguido)
+
 export function computeReport(state, { from, to, estId = '', sector = '', q = '', status = 'todos' }) {
   const byLeg = punchesByLegajo(state.punches);
   const holidays = new Map(state.holidays.map((h) => [h.date, h.name]));
@@ -41,7 +44,9 @@ export function computeReport(state, { from, to, estId = '', sector = '', q = ''
   const hi = to ? keyToTs(to) + 2 * DAY : Infinity;
   const needle = q.trim().toLowerCase();
 
-  const legajos = new Set([...byLeg.keys(), ...Object.values(state.employees).filter((e) => e.scheduleId).map((e) => e.legajo)]);
+  // Quien figura en un cronograma tiene como horario sus turnos de cada día (con coberturas y cambios).
+  const crono = cronoSchedules(state, from, to);
+  const legajos = new Set([...byLeg.keys(), ...Object.values(state.employees).filter((e) => e.scheduleId).map((e) => e.legajo), ...crono.keys()]);
   const out = [];
   for (const l of legajos) {
     const emp = state.employees[l] || { legajo: l, name: '', sector: '', scheduleId: '' };
@@ -51,9 +56,10 @@ export function computeReport(state, { from, to, estId = '', sector = '', q = ''
     const all = byLeg.get(l) || [];
     const ests = new Set(all.map((p) => p.e));
     if (estId && !ests.has(estId)) continue;
-    const sch = schedById[emp.scheduleId] || null;
+    const cs = crono.get(l);
+    const sch = cs ? { id: `crono-${l}`, _v: ++reportSeq, type: 'cronograma', name: `Cronograma: ${[...cs.crons].join(', ')}`, byDate: cs.byDate } : schedById[emp.scheduleId] || null;
     const punches = all.filter((p) => p.t >= lo && p.t < hi);
-    const leaves = state.leaves.filter((x) => x.legajo === l && leaveCounts(x));
+    const leaves = [...state.leaves.filter((x) => x.legajo === l && leaveCounts(x)), ...cronoLeaves(state, l)];
     let rows = analyzeEmployee({
       punches,
       schedule: sch,

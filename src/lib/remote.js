@@ -100,6 +100,27 @@ const COLLECTIONS = [
     fromRows: (rows) => rows.map((r) => ({ id: r.id, name: r.name, max: r.max_concurrent || 0, note: r.note || '', updatedAt: Number(r.updated_at) || null, updatedBy: r.updated_by || '' })).sort((a, b) => a.name.localeCompare(b.name, 'es')),
   },
   {
+    name: 'cronos',
+    table: 'cronogramas',
+    optional: true,
+    list: (s) => s.cronos || [],
+    key: (x) => x.id,
+    toRow: (x) => ({ id: x.id, name: x.name || '', est_id: x.est || '', weeks: x.weeks || {}, updated_at: x.updatedAt || null, updated_by: x.updatedBy || '' }),
+    fromRows: (rows) => rows.map((r) => ({ id: r.id, name: r.name, est: r.est_id || '', weeks: r.weeks || {}, updatedAt: Number(r.updated_at) || null, updatedBy: r.updated_by || '' })).sort((a, b) => a.name.localeCompare(b.name, 'es')),
+  },
+  {
+    name: 'cronoNov',
+    table: 'crono_novedades',
+    optional: true,
+    list: (s) => s.cronoNov || [],
+    key: (x) => x.id,
+    toRow: (x) => {
+      const { id, cron, date, createdAt, updatedAt, updatedBy, ...data } = x;
+      return { id, cron_id: cron || '', date: date || (x.a && x.a.date) || null, data, created_at: createdAt || null, updated_by: updatedBy || '' };
+    },
+    fromRows: (rows) => rows.map((r) => ({ ...(r.data || {}), id: r.id, cron: r.cron_id, date: r.date || '', createdAt: Number(r.created_at) || null, updatedBy: r.updated_by || '' })),
+  },
+  {
     name: 'tasks',
     list: (s) => s.tasks || [],
     key: (x) => x.id,
@@ -129,7 +150,7 @@ export const subscribeSync = (l) => (statusListeners.add(l), () => statusListene
 
 const MIGRATION_HINT = (e) =>
   /does not exist|schema cache|column/i.test(e?.message || '')
-    ? '. Falta actualizar la base: en Supabase → SQL Editor corré supabase/migrations/20261126000000_tareas.sql (y antes las migraciones anteriores si no las corriste).'
+    ? '. Falta actualizar la base: en Supabase → SQL Editor corré supabase/migrations/20261202000000_cronogramas.sql (y antes las migraciones anteriores si no las corriste).'
     : '';
 
 const PAGE = 1000; // máximo de filas por pedido que permite Supabase por defecto
@@ -146,7 +167,14 @@ async function fetchAll(table) {
 
 /** Trae todos los datos de la base y los devuelve con la forma del estado de la app. */
 export async function loadAll(base) {
-  const results = await Promise.all([...COLLECTIONS.map((c) => fetchAll(c.table || c.name)), supabase.from('settings').select('data').eq('id', 1).maybeSingle()]);
+  // Las tablas nuevas son opcionales: si todavía no se corrió su migración, la app abre igual y avisa.
+  const missing = [];
+  const fetchSafe = (c) => fetchAll(c.table || c.name).catch((e) => {
+    if (c.optional && /does not exist|schema cache|permission denied/i.test(e.message)) { missing.push(c.table || c.name); return []; }
+    throw e;
+  });
+  const results = await Promise.all([...COLLECTIONS.map(fetchSafe), supabase.from('settings').select('data').eq('id', 1).maybeSingle()]);
+  if (missing.length) setStatus({ error: `Falta actualizar la base para ${missing.join(', ')}: en Supabase → SQL Editor corré supabase/migrations/20261202000000_cronogramas.sql.` });
   const next = { ...base };
   COLLECTIONS.forEach((c, i) => (next[c.name] = c.fromRows(results[i])));
   const settingsRes = results[COLLECTIONS.length];

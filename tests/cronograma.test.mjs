@@ -1,0 +1,91 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { weekNo, parseShift, cronDay, cronoSchedules, autoPlan } from '../src/lib/cronograma.js';
+import { analyzeEmployee } from '../src/lib/engine.js';
+import { toTs } from '../src/lib/time.js';
+
+const emp = (legajo, name) => [legajo, { legajo, name }];
+const base = () => ({
+  settings: { cronoStart: '2026-11-30' },
+  employees: Object.fromEntries([emp('1', 'Fija Ana'), emp('2', 'Franquera Bea'), emp('3', 'Otra Cami'), emp('4', 'Noche Dani')]),
+  leaves: [],
+  cronoNov: [],
+  cronos: [{
+    id: 'A', name: 'Casa A', est: '',
+    weeks: {
+      1: [
+        { id: 'r1', k: 'fijo', t: '6 a 14', c: ['F', { l: '1' }, { l: '1' }, { l: '1' }, { l: '1' }, { l: '1' }, 'F'] },
+        { id: 'r2', k: 'fijo', t: '22 a 6', c: [{ l: '4' }, { l: '4' }, { l: '4' }, { l: '4' }, { l: '4' }, { l: '4' }, { l: '4' }] },
+        { id: 'f1', k: 'franquero', label: 'Franquero', c: [{ l: '2', t: '6 a 14' }, 'F', 'F', null, null, null, { l: '2', t: '6 a 14' }] },
+      ],
+      2: [],
+    },
+  }],
+});
+
+test('cronograma: ciclo de dos semanas y horarios', () => {
+  assert.equal(weekNo('2026-11-30'), 1);
+  assert.equal(weekNo('2026-12-06'), 1);
+  assert.equal(weekNo('2026-12-07'), 2);
+  assert.equal(weekNo('2026-12-14'), 1);
+  assert.deepEqual(parseShift('9 a 13 y 17 a 21'), [{ start: '09:00', end: '13:00' }, { start: '17:00', end: '21:00' }]);
+  assert.deepEqual(parseShift('22 a 6'), [{ start: '22:00', end: '06:00' }]);
+});
+
+test('cronograma: el franquero cubre el franco; licencia y cobertura cambian quién trabaja', () => {
+  const s = base();
+  const lun = cronDay(s, s.cronos[0], '2026-11-30').items;
+  const fq = lun.find((x) => x.key === 'f1');
+  assert.equal(fq.worker, '2');
+  assert.equal(fq.covering.forL, '1');
+  assert.ok(!lun.some((x) => x.state === 'hueco'));
+  // Licencia de la fija el martes: queda sin cubrir hasta cargar una cobertura
+  s.leaves.push({ legajo: '1', from: '2026-12-01', to: '2026-12-01', type: 'Vacaciones', status: 'aprobada' });
+  let mar = cronDay(s, s.cronos[0], '2026-12-01').items.find((x) => x.key === 'r1');
+  assert.equal(mar.state, 'hueco');
+  s.cronoNov.push({ id: 'n1', type: 'cobertura', cron: 'A', date: '2026-12-01', key: 'r1', t: '6 a 14', who: '3', forL: '1', h: 8 });
+  mar = cronDay(s, s.cronos[0], '2026-12-01').items.find((x) => x.key === 'r1');
+  assert.equal(mar.state, 'cub');
+  assert.equal(mar.worker, '3');
+  const sch = cronoSchedules(s, '2026-12-01', '2026-12-01');
+  assert.deepEqual(sch.get('3').byDate['2026-12-01'].map((b) => [b.start, b.end]), [['06:00', '14:00']]);
+});
+
+test('cronograma: turno + 8 h extra se une en un turno de 16 h y Fichadas lo toma completo', () => {
+  const s = base();
+  s.cronoNov.push({ id: 'x', type: 'extra', cron: 'A', date: '2026-12-02', key: 'r1', t: '6 a 14', who: '1', h: 8 });
+  const sch = cronoSchedules(s, '2026-12-02', '2026-12-02');
+  const blocks = sch.get('1').byDate['2026-12-02'];
+  assert.deepEqual(blocks.map((b) => [b.start, b.end]), [['06:00', '22:00']]);
+  const rows = analyzeEmployee({
+    punches: [{ e: 'x', t: toTs(2026, 12, 2, 6, 0) }, { e: 'x', t: toTs(2026, 12, 2, 22, 0) }],
+    schedule: { id: 'c1', type: 'cronograma', byDate: sch.get('1').byDate },
+    from: '2026-12-02', to: '2026-12-02',
+  });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].workedMin, 16 * 60);
+  assert.deepEqual(rows[0].issues, []);
+});
+
+test('fichadas: entrada 06 y salida 22 en un rotativo = doble turno, no dos ingresos', () => {
+  const rows = analyzeEmployee({
+    punches: [{ e: 'x', t: toTs(2026, 11, 10, 6, 1) }, { e: 'x', t: toTs(2026, 11, 10, 22, 2) }, { e: 'x', t: toTs(2026, 11, 12, 6, 0) }, { e: 'x', t: toTs(2026, 11, 12, 14, 0) }],
+    schedule: { id: 'rot', type: 'rotativo', blocks: [{ start: '06:00', end: '14:00' }, { start: '14:00', end: '22:00' }, { start: '22:00', end: '06:00' }] },
+    from: '2026-11-10', to: '2026-11-12',
+  });
+  const d10 = rows.filter((r) => r.date === '2026-11-10');
+  assert.equal(d10.length, 1);
+  assert.ok(d10[0].info.includes('doble'));
+  assert.ok(d10[0].entry && d10[0].exit);
+  assert.equal(rows.filter((r) => r.date === '2026-11-12').length, 1);
+});
+
+test('armado automático: el franquero se asigna al franco y lo que sobra queda listado', () => {
+  const s = base();
+  s.cronos[0].weeks[1][2].c = [{ l: '2' }, { l: '2' }, 'F', 'F', null, null, { l: '2' }];
+  const r = autoPlan(s.cronos);
+  const fq = r.plan[0].weeks[1][2].c;
+  assert.deepEqual(fq[0], { l: '2', t: '6 a 14' }); // lunes: franco de Ana
+  assert.deepEqual(fq[6], { l: '2', t: '6 a 14' }); // domingo: franco de Ana
+  assert.equal(fq[1].t, null); // martes sin francos: a disposición
+});

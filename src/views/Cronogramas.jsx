@@ -1,0 +1,568 @@
+import { useMemo, useState, useEffect } from 'react';
+import { useStore, saveCrono, setCronos, addCronoNov, removeCronoNov, setSettings, newId } from '../lib/store.js';
+import { Modal, Avatar, useToast } from '../components/ui.jsx';
+import { Icon } from '../components/Icon.jsx';
+import EmployeeDrawer from './EmployeeDrawer.jsx';
+import { todayKey, addDays } from '../lib/time.js';
+import {
+  DEFAULT_CYCLE_START, SHIFTS, MOTIVOS, CUENTA, PATTERNS, dow, mondayOf, weekNo, tLabel, cronDay, huecos, bajasEn, busyOn,
+  francosAll, franqueros, weekHours, autoPlan, novLine, novDate, isFq, rowOwner, rowHours,
+} from '../lib/cronograma.js';
+
+const DN = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const DNL = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+const dm = (k) => `${Number(k.slice(8))}/${Number(k.slice(5, 7))}`;
+const tShort = (t) => ({ '6 a 14': 'M', '14 a 22': 'T', '22 a 6': 'N', '9 a 13 y 17 a 21': 'C', '8 a 16': 'D' })[t] || '?';
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const useWide = () => {
+  const [w, setW] = useState(() => (typeof window === 'undefined' ? 1200 : window.innerWidth));
+  useEffect(() => { const on = () => setW(window.innerWidth); window.addEventListener('resize', on); return () => window.removeEventListener('resize', on); }, []);
+  return w >= 900;
+};
+
+export default function Cronogramas() {
+  const state = useStore();
+  const toast = useToast();
+  const wide = useWide();
+  const today = todayKey();
+  const cronos = state.cronos || [];
+  const [ci, setCi] = useState(cronos[0]?.id || '');
+  const [day, setDay] = useState(today);
+  const [view, setView] = useState('dia');
+  const [edit, setEdit] = useState(false);
+  const [sheet, setSheet] = useState(null);
+  const [person, setPerson] = useState(null);
+  const cron = cronos.find((c) => c.id === ci) || cronos[0];
+  const start = state.settings.cronoStart || DEFAULT_CYCLE_START;
+  const mon = mondayOf(day);
+  const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(mon, i));
+  const name = (l) => state.employees[l]?.name || (l ? `Leg. ${l}` : '');
+  const cronName = (id) => cronos.find((c) => c.id === id)?.name || 'Otro establecimiento';
+  const hours = useMemo(() => weekHours(state, mon), [state, mon]);
+  const ctx = { state, cron, cronos, day, days, today, name, cronName, hours, toast, setSheet, setPerson };
+
+  if (!cronos.length) {
+    return (
+      <>
+        <div className="page-head"><div><h2>Cronogramas</h2><p>Turnos de cada establecimiento en Semana 1 y Semana 2, con francos, franqueros y coberturas.</p></div></div>
+        <div className="panel empty">
+          Todavía no hay cronogramas.
+          <button className="btn primary" onClick={() => setSheet({ kind: 'cnuevo' })}>+ Nuevo cronograma</button>
+        </div>
+        {sheet && <Sheet {...ctx} sheet={sheet} />}
+      </>
+    );
+  }
+
+  const editing = edit && wide;
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h2>Cronogramas</h2>
+          <p>Semana {weekNo(day, start)} · {dm(days[0])} al {dm(days[6])}. Tocá un turno para cubrirlo, cambiarlo o dejar constancia.</p>
+        </div>
+        <div className="row">
+          {wide && !editing && <div className="seg" role="group" aria-label="Vista">{[['dia', 'Día'], ['semana', 'Semana']].map(([k, l]) => <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div>}
+          {wide && <button className={`btn ${editing ? 'primary' : 'soft'}`} onClick={() => setEdit(!edit)}>{editing ? 'Listo' : '✎ Editar cronograma'}</button>}
+          {!editing && <button className="btn primary" onClick={() => setSheet({ kind: 'rapida', date: day, cron: cron.id })}><Icon name="plus" size={15} />Novedad</button>}
+        </div>
+      </div>
+
+      <div className="cr-chips">
+        {cronos.map((c) => (
+          <button key={c.id} className="chip cr-chip" aria-pressed={c.id === cron.id} onClick={() => setCi(c.id)}>
+            {c.name}{days.some((d) => d >= today && huecos(state, c, d)) && <span className="cr-dot" />}
+          </button>
+        ))}
+      </div>
+
+      {bajasEn(state, cron, today).map((l) => (
+        <div key={l} className="cr-baja">
+          <Avatar emp={{ legajo: l, name: name(l) }} size={30} title="" />
+          <span><b>{name(l)} está de baja</b><small>Leg. {l} · su puesto queda sin asignar. Elegí qué hacer en todos sus turnos.</small></span>
+          <span className="row">
+            <button className="btn sm primary" onClick={() => setSheet({ kind: 'reemplazo', l })}>Reemplazar por…</button>
+            <button className="btn sm" onClick={() => setSheet({ kind: 'quitarBaja', l })}>Quitar el puesto</button>
+          </span>
+        </div>
+      ))}
+
+      {editing ? <Editor {...ctx} start={start} /> : (
+        <>
+          <div className="cr-week panel">
+            <button className="btn sm ghost" onClick={() => setDay(addDays(day, -7))} aria-label="Semana anterior">‹</button>
+            {days.map((d) => (
+              <button key={d} className={`cr-wd ${d === today ? 'today' : ''}`} aria-pressed={d === day} onClick={() => setDay(d)}>
+                <small>{DN[dow(d)]}</small><b>{Number(d.slice(8))}</b>{huecos(state, cron, d) > 0 && <i />}
+              </button>
+            ))}
+            <button className="btn sm ghost" onClick={() => setDay(addDays(day, 7))} aria-label="Semana siguiente">›</button>
+          </div>
+          <div className="cr-main">
+            <div className="stack">{view === 'semana' && wide ? <WeekGrid {...ctx} /> : <DayView {...ctx} />}</div>
+            <Constancias {...ctx} />
+          </div>
+        </>
+      )}
+      {sheet && <Sheet {...ctx} sheet={sheet} />}
+      {person && <EmployeeDrawer legajo={person} onClose={() => setPerson(null)} />}
+    </>
+  );
+}
+
+/* ---------------- Día ---------------- */
+
+function DayView({ state, cron, day, today, name, cronName, hours, setSheet }) {
+  const dd = cronDay(state, cron, day);
+  const h = dd.items.filter((x) => x.state === 'hueco').length;
+  const groups = new Map();
+  dd.items.forEach((x) => { const k = x.t || '?'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); });
+  return (
+    <>
+      <div className="cr-dayhead"><b>{DNL[dow(day)]} {dm(day)}{day === today ? ' · hoy' : ''}</b><span className="pill neutral">{cron.name}</span></div>
+      {h > 0 && <div className="notice warn">⚠ {h === 1 ? 'Hay 1 turno sin cubrir' : `Hay ${h} turnos sin cubrir`}. Tocalo para elegir quién cubre.</div>}
+      {!dd.items.length && <div className="panel empty">No hay turnos cargados para este día.</div>}
+      {[...groups].map(([t, xs]) => (
+        <div key={t}>
+          <div className="cr-tlabel">{tLabel(t === '?' ? null : t)}</div>
+          {xs.map((x) => <SlotCard key={x.key} x={x} name={name} cronName={cronName} hours={hours} onClick={() => setSheet({ kind: 'menu', cron: cron.id, date: day, key: x.key })} />)}
+        </div>
+      ))}
+      <div className="cr-tlabel">De franco en {cron.name}</div>
+      <div className="panel cr-francos">
+        {dd.francos.length ? dd.francos.map((l) => <span key={l}><Avatar emp={{ legajo: l, name: name(l) }} size={30} title={name(l)} /><small>{name(l).split(' ').slice(-1)[0]}<br />{hours.get(l) || 0} h sem.</small></span>) : <span className="muted small">Nadie de franco</span>}
+      </div>
+    </>
+  );
+}
+
+function SlotCard({ x, name, cronName, hours, onClick }) {
+  const tags = [];
+  if (x.state === 'hueco') tags.push(<span key="h" className="pill bad">Sin cubrir</span>);
+  if (x.state === 'cub') tags.push(<span key="c" className="pill ok">Cubierto</span>);
+  if (x.kind === 'franquero' || x.kind === 'extra') tags.push(<span key="f" className="pill fq">Franquero</span>);
+  if (x.from) tags.push(<span key="v" className="pill ok">Viene de {cronName(x.from)}</span>);
+  if (x.swap) tags.push(<span key="s" className="pill info">⇄ Cambio</span>);
+  x.extras.forEach((e, i) => tags.push(<span key={`e${i}`} className="pill warn">+{e.h} h</span>));
+  let sub;
+  if (x.state === 'hueco') sub = x.kind === 'need' ? (x.why === 'franco' ? `Franco de ${name(x.l)}, sin franquero` : x.why === 'baja' ? `Puesto vacante: ${name(x.l)} de baja` : `${name(x.l)} está en otro establecimiento`) : `${name(x.l)} · ${x.absent.toLowerCase()}`;
+  else if (x.state === 'cub') sub = x.kind === 'need' ? `Cubre el franco de ${name(x.l)}` : `Cubre a ${name(x.l)} (${x.absent.toLowerCase()})`;
+  else if (x.covering) sub = `Cubre el franco de ${name(x.covering.forL)}`;
+  else if (x.notes.length) sub = `📝 ${x.notes[x.notes.length - 1].nota}`;
+  else sub = `Leg. ${x.worker} · ${hours.get(x.worker) || 0} h esta semana`;
+  return (
+    <button className={`cr-card ${x.state}`} onClick={onClick}>
+      {x.state === 'hueco' ? <span className="avatar cr-empty" style={{ '--av': '36px' }}>?</span> : <Avatar emp={{ legajo: x.worker, name: name(x.worker) }} size={36} title="" />}
+      <span className="cr-who"><b>{x.state === 'hueco' ? 'Turno sin cubrir' : name(x.worker)}</b><small>{sub}</small></span>
+      <span className="cr-tags">{tags}</span>
+    </button>
+  );
+}
+
+/* ---------------- Semana (grilla como la planilla) ---------------- */
+
+function WeekGrid({ state, cron, days, today, name, setSheet }) {
+  const wk = weekNo(days[0], state.settings.cronoStart || DEFAULT_CYCLE_START);
+  const rows = cron.weeks?.[wk] || [];
+  const dds = days.map((d) => cronDay(state, cron, d));
+  const short = (l) => { const w = name(l).split(' '); return w.length > 1 ? `${w[0]} ${w[1][0]}.` : name(l); };
+  const cell = (r, di) => {
+    const d = days[di], dd = dds[di], c = r.c[dow(d)], tc = d === today ? 'todaycol' : '';
+    if (!c) return <td key={di}><div className="cell empty" /></td>;
+    if (isFq(r) && c === 'F') return <td key={di}><div className={`cell franco ${tc}`}><b>FRANCO</b></div></td>;
+    const it = dd.items.find((x) => x.key === r.id);
+    const need = dd.needs.find((n) => n.key === r.id);
+    const open = (key) => () => setSheet({ kind: 'menu', cron: cron.id, date: d, key });
+    if (!isFq(r) && need?.by) return <td key={di}><button className={`cell franco ${tc}`} onClick={open(need.by.key)}><b>FRANCO</b><span>cubre {short(need.by.l)}</span></button></td>;
+    if (!it) return <td key={di}><div className="cell empty" /></td>;
+    const sub = it.state === 'hueco' ? `${short(it.l)} · ${it.absent}` : it.state === 'cub' ? `por ${short(it.l)}` : isFq(r) ? tLabel(it.t) : it.swap ? '⇄ cambio' : it.extras.length ? `+${it.extras[0].h} h` : '';
+    return <td key={di}><button className={`cell ${it.state === 'ok' ? '' : it.state} ${it.from || (c && c.to) ? 'green' : ''} ${tc}`} onClick={open(it.key)} title={name(it.worker || it.l)}><b>{it.state === 'hueco' ? 'SIN CUBRIR' : short(it.worker)}</b><span>{sub}</span></button></td>;
+  };
+  const incoming = dds.map((dd) => dd.items.filter((x) => x.key.includes('/')));
+  return (
+    <div className="panel table-wrap">
+      <table className="cr-grid">
+        <thead><tr><th className="rowh">Turno · Semana {wk}</th>{days.map((d) => <th key={d} className={d === today ? 'today' : ''}>{DN[dow(d)]} {dm(d)}</th>)}<th className="hs">Hs</th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} className={isFq(r) ? 'fqrow' : ''}>
+              <th className="rowh"><b>{isFq(r) ? r.label || 'Franquero' : tLabel(r.t)}</b>{isFq(r) ? '' : name(rowOwner(r))}</th>
+              {days.map((_, di) => cell(r, di))}
+              <td className="hs">{rowHours(r)}</td>
+            </tr>
+          ))}
+          {incoming.some((x) => x.length) && (
+            <tr className="fqrow"><th className="rowh"><b>Vienen de otro establecimiento</b></th>
+              {incoming.map((xs, di) => <td key={di}>{xs.map((x) => <button key={x.key} className="cell green" onClick={() => setSheet({ kind: 'menu', cron: cron.id, date: days[di], key: x.key })}><b>{short(x.worker)}</b><span>{tLabel(x.t)}</span></button>)}</td>)}<td />
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/* ---------------- Constancias ---------------- */
+
+function Constancias({ state, days, name, cronName, toast }) {
+  const list = (state.cronoNov || []).filter((n) => { const d = novDate(n); return d >= days[0] && d <= days[6]; });
+  const byDate = new Map();
+  [...list].sort((a, b) => novDate(b).localeCompare(novDate(a)) || (b.createdAt || 0) - (a.createdAt || 0)).forEach((n) => { const d = novDate(n); if (!byDate.has(d)) byDate.set(d, []); byDate.get(d).push(n); });
+  const ic = { cobertura: '🔁', cambio: '⇄', ausencia: '🚫', extra: '⏱', nota: '📝' };
+  const copy = async (d) => {
+    const txt = [`Novedades ${dm(d)}`, ...byDate.get(d).map((n) => `• ${novLine(n, name, cronName)}`)].join('\n');
+    try { await navigator.clipboard.writeText(txt); } catch { /* sin permiso */ }
+    toast('Copiado para WhatsApp');
+  };
+  return (
+    <aside className="cr-log">
+      <h3>Constancias de la semana</h3>
+      {!byDate.size && <p className="muted small">Todavía no hay novedades esta semana. Lo que cargues queda acá con fecha y hora.</p>}
+      {[...byDate].map(([d, ns]) => (
+        <section key={d} className="panel">
+          <header><b>{DNL[dow(d)]} {dm(d)}</b><button className="btn sm soft" onClick={() => copy(d)}>Copiar</button></header>
+          {ns.map((n) => (
+            <div key={n.id} className="cr-logi"><span>{ic[n.type]}</span><div>{novLine(n, name, cronName)}{n.nota && n.type !== 'nota' && <small>Nota: {n.nota}</small>}<small>{new Date(n.createdAt || 0).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}{n.updatedBy ? ` · ${n.updatedBy}` : ''}</small></div></div>
+          ))}
+        </section>
+      ))}
+    </aside>
+  );
+}
+
+/* ---------------- Editor (solo en la compu) ---------------- */
+
+function Editor({ state, cron, cronos, name, setSheet, start, toast }) {
+  const [wk, setWk] = useState(1);
+  const rows = cron.weeks?.[wk] || [];
+  const save = (fn) => { const c = clone(cron); fn(c); saveCrono(c); };
+  const cycle = (ri, d) => save((c) => {
+    const r = c.weeks[wk][ri], cur = r.c[d], l = rowOwner(r);
+    if (!isFq(r)) r.c[d] = cur && typeof cur === 'object' ? 'F' : cur === 'F' ? null : { l };
+    else {
+      const order = ['F', '6 a 14', '14 a 22', '22 a 6', null];
+      const i = cur === 'F' ? 0 : cur == null ? 4 : Math.max(0, order.indexOf(cur.t));
+      const nx = order[(i + 1) % order.length];
+      r.c[d] = nx === 'F' ? 'F' : nx == null ? null : { l, t: nx };
+    }
+  });
+  const dayBtn = (r, ri, d) => {
+    const c = r.c[d];
+    let cls = 'off', txt = '–';
+    if (c === 'F') { cls = 'efr'; txt = 'F'; } else if (c && typeof c === 'object') { cls = c.to ? 'go' : 'on'; txt = isFq(r) ? (c.t ? tShort(c.t) : '?') : '✓'; }
+    return <button key={d} className={`ed ${cls}`} onClick={() => cycle(ri, d)} title={`${DNL[d]}${c && c.to ? ` · en ${state.cronos.find((x) => x.id === c.to)?.name}` : ''}`}>{txt}</button>;
+  };
+  return (
+    <div className="cr-editor">
+      <div className="panel panel-pad stack">
+        <div className="row">
+          <b style={{ fontSize: 17 }}>{cron.name}</b>
+          <span className="spacer" />
+          <button className="btn sm" onClick={() => setSheet({ kind: 'cnuevo' })}>+ Nuevo cronograma</button>
+          <button className="btn sm" onClick={() => setSheet({ kind: 'crenombrar' })}>Renombrar</button>
+          <button className="btn sm ghost danger" onClick={() => setSheet({ kind: 'celiminar' })}>Eliminar cronograma</button>
+        </div>
+        <div className="row">
+          <label className="field" style={{ minWidth: 220 }}><span>Reloj del establecimiento</span>
+            <select className="input" value={cron.est || ''} onChange={(e) => save((c) => { c.est = e.target.value; })}>
+              <option value="">Cualquiera</option>
+              {Object.values(state.establishments).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+            </select>
+          </label>
+          <label className="field"><span>Semana 1 empezó el lunes</span>
+            <input type="date" className="input" value={start} onChange={(e) => e.target.value && setSettings({ cronoStart: mondayOf(e.target.value) })} />
+          </label>
+          <span className="spacer" />
+          <div className="seg">{[1, 2].map((w) => <button key={w} aria-pressed={wk === w} onClick={() => setWk(w)}>Semana {w}</button>)}</div>
+          <button className="btn sm" onClick={() => { save((c) => { c.weeks[wk === 1 ? 2 : 1] = clone(c.weeks[wk] || []); }); toast(`Semana ${wk} copiada a la otra`); }}>Copiar a Semana {wk === 1 ? 2 : 1}</button>
+        </div>
+        <button className="btn primary" style={{ justifyContent: 'center', height: 40 }} onClick={() => setSheet({ kind: 'auto', res: autoPlan(cronos) })}>⚡ Armar francos y franqueros automáticamente</button>
+        <p className="muted small">Tocá cada día: <span className="ed on mini">✓</span> trabaja · <span className="ed efr mini">F</span> franco · <span className="ed off mini">–</span> sin turno. Franqueros: <span className="ed on mini">M</span> 6 a 14 · <span className="ed on mini">T</span> 14 a 22 · <span className="ed on mini">N</span> 22 a 06 · <span className="ed go mini">M</span> en otro establecimiento.</p>
+      </div>
+      <div className="cr-erows">
+        <div className="cr-edays head"><span />{DN.map((d) => <b key={d}>{d}</b>)}<span /></div>
+        {rows.map((r, ri) => {
+          const l = rowOwner(r);
+          return (
+            <div key={r.id} className={`cr-erow ${isFq(r) ? 'fq' : ''}`}>
+              <div className="cr-edays">
+                <button className="cr-ename" onClick={() => setSheet({ kind: 'emenu', wk, ri })}>
+                  {l ? <Avatar emp={{ legajo: l, name: name(l) }} size={28} title="" /> : <span className="avatar cr-empty" style={{ '--av': '28px' }}>?</span>}
+                  <span><b>{l ? name(l) : 'Sin asignar'}</b><small>{isFq(r) ? r.label || 'Franquero' : tLabel(r.t)}{l ? ` · Leg. ${l}` : ''}</small></span>
+                </button>
+                {[0, 1, 2, 3, 4, 5, 6].map((d) => dayBtn(r, ri, d))}
+                <span className={`ehs ${rowHours(r) > 48 ? 'over' : ''}`}>{rowHours(r)} h</span>
+              </div>
+            </div>
+          );
+        })}
+        <button className="btn" onClick={() => setSheet({ kind: 'eadd' })}>+ Agregar persona / turno</button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- Ventanas ---------------- */
+
+function PersonPicker({ state, date, exclude = [], value, onPick, hours, onlyActive = true }) {
+  const [q, setQ] = useState('');
+  const busy = useMemo(() => busyOn(state, date), [state, date]);
+  const fr = francosAll(state, date).filter((o) => !exclude.includes(o.l) && !busy.has(o.l));
+  const frSet = new Set(fr.map((o) => o.l));
+  const fqs = franqueros(state).filter((l) => !frSet.has(l) && !busy.has(l) && !exclude.includes(l));
+  const active = Object.values(state.employees).filter((e) => !onlyActive || !e.exitDate || e.exitDate > date).map((e) => e.legajo);
+  const rest = active.filter((l) => !frSet.has(l) && !fqs.includes(l) && !exclude.includes(l)).sort((a, b) => (state.employees[a]?.name || '').localeCompare(state.employees[b]?.name || '', 'es'));
+  const nm = (l) => state.employees[l]?.name || `Leg. ${l}`;
+  const match = (l) => !q || `${nm(l)} ${l}`.toLowerCase().includes(q.toLowerCase());
+  const cname = (id) => state.cronos.find((c) => c.id === id)?.name;
+  const row = (l, tag) => (match(l) ? (
+    <button key={l + tag} className="cr-person" aria-pressed={value === l} onClick={() => onPick(l)}>
+      <Avatar emp={{ legajo: l, name: nm(l) }} size={28} title="" />
+      <span>{nm(l)}<small>Leg. {l} · {tag}{hours ? ` · ${hours.get(l) || 0} h esta semana` : ''}</small></span>
+    </button>
+  ) : null);
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <input className="input" placeholder="Buscar en Personal" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="cr-people">
+        {fr.length > 0 && <div className="cr-ptitle">De franco ese día (todos los establecimientos)</div>}
+        {fr.map((o) => row(o.l, `De franco en ${cname(o.cron)}`))}
+        {fqs.length > 0 && <div className="cr-ptitle">Franqueros libres</div>}
+        {fqs.map((l) => row(l, 'Franquero'))}
+        <div className="cr-ptitle">Resto del personal</div>
+        {rest.map((l) => row(l, busy.has(l) ? 'Trabaja ese día' : state.employees[l]?.sector || 'Libre'))}
+      </div>
+    </div>
+  );
+}
+
+function Opts({ list, value, onChange }) {
+  return <div className="cr-opts">{list.map((o) => <button key={o} type="button" className="chip" style={{ width: 'auto', padding: '0 12px' }} aria-pressed={value === o} onClick={() => onChange(o)}>{o}</button>)}</div>;
+}
+
+function Sheet(props) {
+  const { state, sheet, setSheet, name, cronName, toast, hours, cronos, cron } = props;
+  const [f, setF] = useState({ h: 8, cuenta: 'Horas extra' });
+  const set = (p) => setF((x) => ({ ...x, ...p }));
+  const close = () => setSheet(null);
+  const c = sheet.cron ? cronos.find((x) => x.id === sheet.cron) : cron;
+  const x = sheet.key ? cronDay(state, c, sheet.date).items.find((i) => i.key === sheet.key) : null;
+  const go = (kind, extra = {}) => { setF({ h: 8, cuenta: 'Horas extra' }); setSheet({ ...sheet, kind, ...extra }); };
+  const base = x && { cron: c.id, date: sheet.date, key: x.key, t: x.t, nota: f.nota || '' };
+  const Preview = ({ n }) => <div className="cr-preview"><small>Va a quedar así en las constancias</small>{novLine(n, name, cronName)}</div>;
+  const nota = <label className="field"><span>Nota (opcional)</span><input className="input" value={f.nota || ''} onChange={(e) => set({ nota: e.target.value })} placeholder="Ej.: avisó a las 5 de la mañana" /></label>;
+  const hrs = <div className="row"><span className="muted small">Horas</span><button className="btn sm" onClick={() => set({ h: Math.max(1, f.h - 1) })}>−</button><b>{f.h} h</b><button className="btn sm" onClick={() => set({ h: Math.min(24, f.h + 1) })}>+</button></div>;
+  const head = x && (
+    <div className="cr-shead">
+      {x.state === 'hueco' ? <span className="avatar cr-empty" style={{ '--av': '36px' }}>?</span> : <Avatar emp={{ legajo: x.worker, name: name(x.worker) }} size={36} title="" />}
+      <span><b>{tLabel(x.t)} · {c.name}</b><small>{DN[dow(sheet.date)]} {dm(sheet.date)} · {x.state === 'hueco' ? `sin cubrir (${name(x.l)}, ${x.absent.toLowerCase()})` : `${name(x.worker)} · Leg. ${x.worker}`}</small></span>
+    </div>
+  );
+  let title = '', body = null, foot = null;
+  const editRows = (fn) => { const cc = clone(c); fn(cc); saveCrono(cc); };
+
+  if (sheet.kind === 'menu' && x) {
+    title = 'Turno';
+    const modified = x.cover || x.swap || x.extras.length || x.notes.length || (state.cronoNov || []).some((n) => n.type === 'ausencia' && n.cron === c.id && n.date === sheet.date && n.key === x.key);
+    const A = (k, ic, t, sub, cls = '') => <button className={`cr-act ${cls}`} onClick={() => go(k)}><span className="cr-ic">{ic}</span><span><b>{t}</b><small>{sub}</small></span></button>;
+    body = (
+      <div className="stack" style={{ gap: 8 }}>{head}
+        {x.state === 'hueco' ? A('cubrir', '🔁', 'Elegir quién cubre', 'Primero los de franco y los franqueros libres', 'primary') : A('cubrir', '🔁', x.state === 'cub' ? 'Cambiar quién cubre' : 'Reemplazar / cubrir', 'Si no viene, elegís quién lo hace y cómo se cuenta')}
+        {x.kind !== 'need' && A('cambio', '⇄', 'Cambiar turno', 'Intercambia con otra persona, el mismo día u otro')}
+        {x.kind !== 'need' && !x.absent && A('ausencia', '🚫', 'Marcar ausencia', 'Enfermedad, falta con o sin aviso, trámite…')}
+        {A('extra', '⏱', 'Horas extra / doble turno', 'Se quedó más o hizo otro turno')}
+        {A('nota', '📝', 'Agregar nota', 'Queda en las constancias')}
+        {x.worker && <button className="cr-act" onClick={() => { props.setPerson(x.worker); close(); }}><span className="cr-ic">👤</span><span><b>Ver ficha</b><small>{name(x.worker)}</small></span></button>}
+        {modified && <button className="cr-act" onClick={() => { removeCronoNov((n) => (n.type === 'cambio' ? [n.a, n.b].some((s) => s.cron === c.id && s.date === sheet.date && s.key === x.key) : n.cron === c.id && n.date === sheet.date && n.key === x.key)); toast('Volvió al cronograma original'); close(); }}><span className="cr-ic">↩</span><span><b>Volver al cronograma original</b><small>Borra los cambios de este turno</small></span></button>}
+      </div>
+    );
+  } else if (sheet.kind === 'cubrir' && x) {
+    title = 'Cubrir turno';
+    const motivo = x.absent && x.absent !== 'Franco' && x.absent !== 'De baja' && x.kind !== 'need' ? x.absent : x.kind === 'need' ? x.absent : f.motivo;
+    body = (
+      <div className="stack">{head}
+        {x.absent ? <span className="pill bad" style={{ alignSelf: 'flex-start' }}>{x.kind === 'need' ? (x.why === 'franco' ? `Franco de ${name(x.l)}` : x.absent) : `Ausente: ${x.absent}`}</span> : <><div className="cr-lbl">¿Por qué no viene?</div><Opts list={MOTIVOS} value={f.motivo} onChange={(v) => set({ motivo: v })} /></>}
+        <div className="cr-lbl">¿Quién cubre?</div>
+        <PersonPicker state={state} date={sheet.date} exclude={[x.l]} value={f.who} onPick={(l) => set({ who: l })} hours={hours} />
+        <div className="cr-lbl">¿Cómo se cuenta?</div><Opts list={CUENTA} value={f.cuenta} onChange={(v) => set({ cuenta: v })} />
+        {hrs}{nota}
+        {f.who && <Preview n={{ ...base, type: 'cobertura', who: f.who, forL: x.l, motivo: motivo || 'otro', cuenta: f.cuenta, h: f.h }} />}
+      </div>
+    );
+    foot = <button className="btn primary" disabled={!f.who || (!x.absent && !f.motivo)} onClick={() => {
+      removeCronoNov((n) => n.type === 'cobertura' && n.cron === c.id && n.date === sheet.date && n.key === x.key);
+      if (!x.absent) addCronoNov({ ...base, type: 'ausencia', who: x.l, motivo: f.motivo });
+      addCronoNov({ ...base, type: 'cobertura', who: f.who, forL: x.l, motivo: motivo || f.motivo, cuenta: f.cuenta, h: f.h });
+      toast(`Cubre ${name(f.who)}`); close();
+    }}>Guardar cobertura</button>;
+  } else if (sheet.kind === 'cambio' && x) {
+    title = 'Cambiar turno';
+    const targets = [];
+    for (const d of props.days) for (const y of cronDay(state, c, d).items) if (y.kind !== 'need' && y.worker && y.worker !== x.worker && !(d === sheet.date && y.key === x.key)) targets.push({ d, y });
+    const sel = targets[f.target];
+    body = (
+      <div className="stack">{head}
+        <div className="cr-lbl">¿Con quién cambia {name(x.worker)}?</div>
+        <div className="cr-people">{targets.map((o, i) => <button key={i} className="cr-person" aria-pressed={f.target === i} onClick={() => set({ target: i })}><Avatar emp={{ legajo: o.y.worker, name: name(o.y.worker) }} size={28} title="" /><span>{name(o.y.worker)}<small>{DN[dow(o.d)]} {dm(o.d)} · {tLabel(o.y.t)}</small></span></button>)}</div>
+        {nota}
+        {sel && <Preview n={{ type: 'cambio', a: { cron: c.id, date: sheet.date, key: x.key, l: x.worker, t: x.t }, b: { cron: c.id, date: sel.d, key: sel.y.key, l: sel.y.worker, t: sel.y.t } }} />}
+      </div>
+    );
+    foot = <button className="btn primary" disabled={!sel} onClick={() => { addCronoNov({ type: 'cambio', cron: c.id, date: sheet.date, a: { cron: c.id, date: sheet.date, key: x.key, l: x.worker, t: x.t }, b: { cron: c.id, date: sel.d, key: sel.y.key, l: sel.y.worker, t: sel.y.t }, nota: f.nota || '' }); toast('Cambio de turno guardado'); close(); }}>Guardar cambio</button>;
+  } else if (sheet.kind === 'ausencia' && x) {
+    title = 'Marcar ausencia';
+    body = <div className="stack">{head}<div className="cr-lbl">Motivo</div><Opts list={MOTIVOS} value={f.motivo} onChange={(v) => set({ motivo: v })} />{nota}{f.motivo && <Preview n={{ ...base, type: 'ausencia', who: x.worker, motivo: f.motivo }} />}</div>;
+    foot = <>
+      <button className="btn" disabled={!f.motivo} onClick={() => { addCronoNov({ ...base, type: 'ausencia', who: x.worker, motivo: f.motivo }); toast('Ausencia marcada: quedó sin cubrir'); close(); }}>Solo marcar ausencia</button>
+      <button className="btn primary" disabled={!f.motivo} onClick={() => { addCronoNov({ ...base, type: 'ausencia', who: x.worker, motivo: f.motivo }); go('cubrir'); }}>Marcar y elegir quién cubre</button>
+    </>;
+  } else if (sheet.kind === 'extra' && x) {
+    title = 'Horas extra / doble turno';
+    const who = f.who || x.worker;
+    body = <div className="stack">{head}<div className="cr-lbl">¿Quién hizo las horas?</div><PersonPicker state={state} date={sheet.date} value={who} onPick={(l) => set({ who: l })} hours={hours} />{hrs}<div className="cr-lbl">¿Cómo se cuenta?</div><Opts list={CUENTA} value={f.cuenta} onChange={(v) => set({ cuenta: v })} />{nota}{who && <Preview n={{ ...base, type: 'extra', who, h: f.h, cuenta: f.cuenta }} />}</div>;
+    foot = <button className="btn primary" disabled={!who} onClick={() => { addCronoNov({ ...base, type: 'extra', who, h: f.h, cuenta: f.cuenta }); toast(`+${f.h} h guardadas`); close(); }}>Guardar horas extra</button>;
+  } else if (sheet.kind === 'nota' && x) {
+    title = 'Nota';
+    body = <div className="stack">{head}<textarea className="input textarea" rows={3} value={f.nota || ''} onChange={(e) => set({ nota: e.target.value })} placeholder="Ej.: llegó 30 min tarde por el colectivo" /></div>;
+    foot = <button className="btn primary" disabled={!f.nota} onClick={() => { addCronoNov({ ...base, type: 'nota' }); toast('Nota guardada'); close(); }}>Guardar nota</button>;
+  } else if (sheet.kind === 'rapida') {
+    title = 'Novedad rápida';
+    const rc = cronos.find((k) => k.id === (f.cron || sheet.cron)) || cron;
+    const date = f.date || sheet.date;
+    const items = cronDay(state, rc, date).items;
+    body = (
+      <div className="stack">
+        <div className="cr-lbl">Día</div><Opts list={props.days.map((d) => `${DN[dow(d)]} ${dm(d)}`)} value={`${DN[dow(date)]} ${dm(date)}`} onChange={(v) => set({ date: props.days.find((d) => `${DN[dow(d)]} ${dm(d)}` === v), key: null })} />
+        <div className="cr-lbl">Establecimiento</div><Opts list={cronos.map((k) => k.name)} value={rc.name} onChange={(v) => set({ cron: cronos.find((k) => k.name === v).id, key: null })} />
+        <div className="cr-lbl">Turno y persona</div>
+        <div className="cr-people">{items.map((y) => <button key={y.key} className="cr-person" aria-pressed={f.key === y.key} onClick={() => set({ key: y.key })}>{y.state === 'hueco' ? <span className="avatar cr-empty" style={{ '--av': '28px' }}>?</span> : <Avatar emp={{ legajo: y.worker, name: name(y.worker) }} size={28} title="" />}<span>{y.state === 'hueco' ? 'Sin cubrir' : name(y.worker)}<small>{tLabel(y.t)}</small></span></button>)}</div>
+      </div>
+    );
+    foot = <button className="btn primary" disabled={!f.key} onClick={() => setSheet({ kind: 'menu', cron: rc.id, date, key: f.key })}>Seguir</button>;
+  } else if (sheet.kind === 'reemplazo' || sheet.kind === 'quitarBaja') {
+    const l = sheet.l;
+    title = sheet.kind === 'reemplazo' ? `Reemplazar a ${name(l)}` : `Quitar el puesto de ${name(l)}`;
+    body = sheet.kind === 'reemplazo'
+      ? <div className="stack"><p className="muted small">Quien elijas ocupa todos sus turnos en Semana 1 y 2 de {c.name}.</p><PersonPicker state={state} date={props.today} exclude={[l]} value={f.who} onPick={(w) => set({ who: w })} /></div>
+      : <p>Se sacan sus turnos de {c.name} en Semana 1 y 2. Los francos que cubría quedan sin cubrir hasta que asignes a alguien.</p>;
+    foot = <button className={`btn ${sheet.kind === 'reemplazo' ? 'primary' : 'danger'}`} disabled={sheet.kind === 'reemplazo' && !f.who} onClick={() => {
+      editRows((cc) => [1, 2].forEach((w) => {
+        cc.weeks[w] = (cc.weeks[w] || []).map((r) => ({ ...r, c: r.c.map((x) => (x && typeof x === 'object' && x.l === l ? (sheet.kind === 'reemplazo' ? { ...x, l: f.who } : null) : x)) })).filter((r) => r.c.some((x) => x) || rowOwner(r));
+      }));
+      addCronoNov({ type: 'nota', cron: c.id, date: props.today, key: '', t: null, nota: sheet.kind === 'reemplazo' ? `Baja de ${name(l)}: su puesto lo ocupa ${name(f.who)}` : `Baja de ${name(l)}: se quitó su puesto del cronograma` });
+      toast(sheet.kind === 'reemplazo' ? `${name(f.who)} ocupa el puesto` : 'Puesto quitado'); close();
+    }}>{sheet.kind === 'reemplazo' ? 'Guardar reemplazo' : 'Quitar el puesto'}</button>;
+  } else if (sheet.kind === 'auto') {
+    const a = sheet.res;
+    const dl = (m) => `${cronName(m.cron)} · S${m.wk} ${DN[m.d]}`;
+    title = '⚡ Armado automático';
+    body = (
+      <div className="stack">
+        <div className="cr-preview"><small>Resultado en todos los establecimientos (Semana 1 y 2)</small><b>{a.covered}</b> francos cubiertos por franqueros · <b style={{ color: 'var(--ok)' }}>{a.moves.length}</b> con franqueros de otro establecimiento · <b style={{ color: 'var(--bad)' }}>{a.left.length}</b> sin franquero</div>
+        {a.moves.length > 0 && <><div className="cr-lbl">Van a otro establecimiento (verde)</div>{a.moves.map((m, i) => <div key={i} className="cr-logi"><span>🟢</span><div>{name(m.who)} ({cronName(m.fromCron)}) → {dl(m)} {tLabel(m.t)}<small>cubre el franco de {name(m.forL)}</small></div></div>)}</>}
+        {a.left.length > 0 && <><div className="cr-lbl">Quedan sin franquero</div>{a.left.map((m, i) => <div key={i} className="cr-logi"><span>🔴</span><div>{dl(m)} {tLabel(m.t)}<small>franco de {name(m.forL)}: cubrir a mano o sumar un franquero</small></div></div>)}</>}
+        <p className="muted small">Reemplaza las asignaciones actuales de los franqueros. Revisalo antes de aplicar.</p>
+      </div>
+    );
+    foot = <button className="btn primary" onClick={() => { setCronos(a.plan); toast('Cronograma armado'); close(); }}>Aplicar al cronograma</button>;
+  } else if (sheet.kind === 'emenu' || sheet.kind === 'eperson' || sheet.kind === 'eswap' || sheet.kind === 'etime' || sheet.kind === 'emove' || sheet.kind === 'epat' || sheet.kind === 'equitar') {
+    const r = c.weeks[sheet.wk][sheet.ri], l = rowOwner(r);
+    const sameRow = (y) => y.id === r.id || (rowOwner(y) === l && l && y.k === r.k && y.t === r.t);
+    const each = (cc, fn) => [1, 2].forEach((w) => (cc.weeks[w] || []).forEach((y, i) => { if (sameRow(y)) fn(y, w, i); }));
+    title = l ? name(l) : 'Turno sin asignar';
+    if (sheet.kind === 'emenu') {
+      const A = (k, ic, t, sub, cls = '') => <button className={`cr-act ${cls}`} onClick={() => go(k)}><span className="cr-ic">{ic}</span><span><b>{t}</b><small>{sub}</small></span></button>;
+      body = <div className="stack" style={{ gap: 8 }}><p className="muted small">{isFq(r) ? r.label || 'Franquero' : tLabel(r.t)} · {c.name}. Los cambios valen para Semana 1 y 2.</p>
+        {A('eperson', '👤', l ? 'Cambiar persona' : 'Asignar persona', 'Quien elijas hace este turno completo')}
+        {l && A('eswap', '⇄', 'Intercambiar con otra persona', 'Se cruzan los turnos completos')}
+        {!isFq(r) && A('etime', '🕘', 'Mover a otro horario', 'Pasa todo el turno a otro horario')}
+        {A('emove', '🏠', 'Mover a otro establecimiento', 'Se lleva el turno completo')}
+        {A('epat', '📅', 'Francos rápidos', 'Elegir el par de francos de cada semana')}
+        {A('equitar', '🗑', 'Quitar del cronograma', 'Saca este turno completo', 'primary')}</div>;
+    } else if (sheet.kind === 'eperson') {
+      body = <PersonPicker state={state} date={props.today} value={f.who} onPick={(w) => set({ who: w })} />;
+      foot = <button className="btn primary" disabled={!f.who} onClick={() => { editRows((cc) => { if (!l) [1, 2].forEach((w) => { const y = (cc.weeks[w] || []).find((z) => z.id === r.id); if (y) y.c = y.c.map((z) => (z === 'F' ? z : { l: f.who })); }); else each(cc, (y) => { y.c = y.c.map((z) => (z && typeof z === 'object' && z.l === l ? { ...z, l: f.who } : z)); }); }); toast(`Turno asignado a ${name(f.who)}`); close(); }}>Asignar</button>;
+    } else if (sheet.kind === 'eswap') {
+      const others = c.weeks[sheet.wk].filter((y) => y.id !== r.id && rowOwner(y));
+      body = <div className="cr-people">{others.map((y) => <button key={y.id} className="cr-person" aria-pressed={f.other === y.id} onClick={() => set({ other: y.id })}><Avatar emp={{ legajo: rowOwner(y), name: name(rowOwner(y)) }} size={28} title="" /><span>{name(rowOwner(y))}<small>{isFq(y) ? y.label || 'Franquero' : tLabel(y.t)}</small></span></button>)}</div>;
+      foot = <button className="btn primary" disabled={!f.other} onClick={() => {
+        const o = c.weeks[sheet.wk].find((y) => y.id === f.other), b = rowOwner(o);
+        editRows((cc) => [1, 2].forEach((w) => (cc.weeks[w] || []).forEach((y) => { y.c = y.c.map((z) => (z && typeof z === 'object' ? (z.l === l ? { ...z, l: b } : z.l === b ? { ...z, l } : z) : z)); })));
+        toast(`${name(l)} y ${name(b)} intercambiados`); close();
+      }}>Intercambiar</button>;
+    } else if (sheet.kind === 'etime') {
+      body = <Opts list={SHIFTS} value={f.t || r.t} onChange={(v) => set({ t: v })} />;
+      foot = <button className="btn primary" onClick={() => { editRows((cc) => each(cc, (y) => { if (!isFq(y)) y.t = f.t || r.t; })); toast('Horario actualizado'); close(); }}>Guardar horario</button>;
+    } else if (sheet.kind === 'emove') {
+      body = <Opts list={cronos.filter((k) => k.id !== c.id).map((k) => k.name)} value={f.to} onChange={(v) => set({ to: v })} />;
+      foot = <button className="btn primary" disabled={!f.to} onClick={() => {
+        const T = clone(cronos.find((k) => k.name === f.to)), cc = clone(c);
+        [1, 2].forEach((w) => { const moving = (cc.weeks[w] || []).filter(sameRow); cc.weeks[w] = (cc.weeks[w] || []).filter((y) => !sameRow(y)); T.weeks[w] = [...(T.weeks[w] || []), ...moving]; });
+        setCronos(cronos.map((k) => (k.id === cc.id ? cc : k.id === T.id ? T : k))); toast(`Pasó a ${T.name}`); close();
+      }}>Mover</button>;
+    } else if (sheet.kind === 'epat') {
+      body = <div className="stack">{[1, 2].map((w) => <div key={w}><div className="cr-lbl">Semana {w}</div><Opts list={PATTERNS.map((p) => p[0])} value={f['p' + w]} onChange={(v) => set({ ['p' + w]: v })} /></div>)}</div>;
+      foot = <button className="btn primary" disabled={!f.p1 && !f.p2} onClick={() => {
+        editRows((cc) => [1, 2].forEach((w) => { if (!f['p' + w]) return; const fr = PATTERNS.find((p) => p[0] === f['p' + w])[1]; (cc.weeks[w] || []).forEach((y) => { if (sameRow(y)) y.c = y.c.map((z, dd) => (fr.includes(dd) ? 'F' : z && typeof z === 'object' ? z : { l })); }); }));
+        toast('Francos aplicados'); close();
+      }}>Aplicar francos</button>;
+    } else {
+      body = <p>Se saca el turno completo de {l ? name(l) : 'esta fila'} de {c.name} (Semana 1 y 2). La persona sigue en Personal.</p>;
+      foot = <button className="btn danger" onClick={() => { editRows((cc) => [1, 2].forEach((w) => { cc.weeks[w] = (cc.weeks[w] || []).filter((y) => !sameRow(y)); })); toast('Turno quitado'); close(); }}>Sí, quitar el turno</button>;
+    }
+  } else if (sheet.kind === 'eadd') {
+    title = 'Agregar persona al cronograma';
+    const k = f.k || 'Turno fijo';
+    body = (
+      <div className="stack">
+        <Opts list={['Turno fijo', 'Franquero']} value={k} onChange={(v) => set({ k: v })} />
+        {k === 'Turno fijo' && <><div className="cr-lbl">Horario</div><Opts list={SHIFTS} value={f.t} onChange={(v) => set({ t: v })} /></>}
+        <div className="cr-lbl">Persona</div><PersonPicker state={state} date={props.today} value={f.who} onPick={(w) => set({ who: w })} />
+        {[1, 2].map((w) => <div key={w}><div className="cr-lbl">Francos Semana {w}</div><Opts list={PATTERNS.map((p) => p[0])} value={f['p' + w]} onChange={(v) => set({ ['p' + w]: v })} /></div>)}
+      </div>
+    );
+    foot = <button className="btn primary" disabled={!f.who || (k === 'Turno fijo' && !f.t)} onClick={() => {
+      const kind = k === 'Franquero' ? 'franquero' : 'fijo', id = newId();
+      editRows((cc) => [1, 2].forEach((w) => { const fr = (PATTERNS.find((p) => p[0] === f['p' + w]) || [0, [5, 6]])[1]; cc.weeks[w] = [...(cc.weeks[w] || []), { id, k: kind, label: kind === 'fijo' ? null : 'Franquero', t: kind === 'fijo' ? f.t : null, c: [0, 1, 2, 3, 4, 5, 6].map((dd) => (fr.includes(dd) ? 'F' : { l: f.who })) }]; }));
+      toast(`${name(f.who)} ya está en ${c.name}`); close();
+    }}>Agregar</button>;
+  } else if (sheet.kind === 'cnuevo') {
+    title = 'Nuevo cronograma';
+    const blank = (t, k = 'fijo') => ({ id: newId(), k, label: k === 'fijo' ? null : 'Franquero', t, c: [null, null, null, null, null, null, null] });
+    body = (
+      <div className="stack">
+        <label className="field"><span>Nombre</span><input className="input" value={f.name || ''} onChange={(e) => set({ name: e.target.value })} placeholder="Ej.: Hospital de día" /></label>
+        <div className="cr-lbl">¿Cómo arrancar?</div>
+        <Opts list={['Turnos 6 a 14, 14 a 22, 22 a 06 y franquero', 'Vacío', ...(cronos.length ? ['Copiar de otro'] : [])]} value={f.base} onChange={(v) => set({ base: v })} />
+        {f.base === 'Copiar de otro' && <><Opts list={cronos.map((k) => k.name)} value={f.from} onChange={(v) => set({ from: v })} /><label className="row small"><input type="checkbox" checked={!!f.people} onChange={(e) => set({ people: e.target.checked })} /> Copiar también las personas</label></>}
+      </div>
+    );
+    foot = <button className="btn primary" disabled={!(f.name || '').trim() || !f.base || (f.base === 'Copiar de otro' && !f.from)} onClick={() => {
+      let weeks;
+      if (f.base === 'Vacío') weeks = { 1: [], 2: [] };
+      else if (f.base === 'Copiar de otro') {
+        weeks = clone(cronos.find((k) => k.name === f.from).weeks);
+        Object.values(weeks).forEach((rows) => rows.forEach((r) => { r.id = newId(); r.c = r.c.map((z) => (!f.people ? null : z && typeof z === 'object' ? { l: z.l, t: z.t } : z)); }));
+      } else { const rows = [blank('6 a 14'), blank('14 a 22'), blank('22 a 6'), blank(null, 'franquero')]; weeks = { 1: rows, 2: clone(rows) }; }
+      const id = newId();
+      saveCrono({ id, name: f.name.trim(), est: '', weeks });
+      toast(`Cronograma «${f.name.trim()}» creado`); close();
+    }}>Crear cronograma</button>;
+  } else if (sheet.kind === 'crenombrar') {
+    title = 'Renombrar cronograma';
+    body = <input className="input" value={f.name ?? c.name} onChange={(e) => set({ name: e.target.value })} />;
+    foot = <button className="btn primary" onClick={() => { saveCrono({ ...c, name: (f.name ?? c.name).trim() || c.name }); toast('Nombre actualizado'); close(); }}>Guardar</button>;
+  } else if (sheet.kind === 'celiminar') {
+    title = `Eliminar ${c.name}`;
+    body = <div className="stack"><p>Se borra el cronograma de <b>{c.name}</b> (Semana 1 y 2). Las personas siguen en Personal; las licencias y constancias no se tocan. Los franqueros que iban ahí quedan libres esos días.</p><label className="field"><span>Escribí el nombre para confirmar</span><input className="input" value={f.name || ''} onChange={(e) => set({ name: e.target.value })} placeholder={c.name} /></label></div>;
+    foot = <button className="btn danger" disabled={(f.name || '').trim() !== c.name} onClick={() => {
+      setCronos(cronos.filter((k) => k.id !== c.id).map((k) => ({ ...k, weeks: Object.fromEntries(Object.entries(k.weeks || {}).map(([w, rows]) => [w, rows.map((r) => ({ ...r, c: r.c.map((z) => (z && z.to === c.id ? null : z)) }))])) })));
+      toast(`Cronograma «${c.name}» eliminado`); close();
+    }}>Eliminar cronograma</button>;
+  } else {
+    title = 'Turno';
+    body = <p className="muted">Este turno ya no existe (se cambió el cronograma).</p>;
+  }
+  return <Modal title={title} onClose={close} footer={foot ? <><span className="spacer" /><button className="btn" onClick={close}>Cancelar</button>{foot}</> : null}>{body}</Modal>;
+}
