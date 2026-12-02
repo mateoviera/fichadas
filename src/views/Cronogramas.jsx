@@ -311,6 +311,7 @@ function Editor(props) {
           </label>
           <span className="spacer" />
           <div className="seg">{[1, 2].map((w) => <button key={w} aria-pressed={wk === w} onClick={() => setWk(w)}>Semana {w}</button>)}</div>
+          <span className="muted small" title="Semana del calendario que corresponde a la que estás editando">{dm(dateFor(0))} al {dm(dateFor(6))}</span>
           <button className="btn sm" onClick={() => { save((c) => { c.weeks[wk === 1 ? 2 : 1] = clone(c.weeks[wk] || []); }); toast(`Semana ${wk} copiada a la otra`); }}>Copiar a Semana {wk === 1 ? 2 : 1}</button>
         </div>
         <p className="muted small">Cada fila es una persona con su horario. Tocá un día para cambiarlo: elegís franco o trabaja y, en los franqueros, <b>a quién cubre</b>. Nada cambia hasta que confirmás. En los francos se ve quién los cubre, o <span style={{ color: 'var(--bad)', fontWeight: 600 }}>sin cubrir</span>; en verde, cuando va a otro establecimiento.</p>
@@ -500,7 +501,7 @@ function Sheet(props) {
       const wkOf = (k) => (k.id === c.id ? sheet.wk : cronWeek(state, k, sheet.date));
       for (const k of cronos) for (const y of k.weeks?.[wkOf(k)] || []) {
         const z = y.c[d];
-        if (isFq(y) && z && typeof z === 'object' && rowOwner(y) && !(k.id === c.id && y.id === need?.by?.key)) cands.push({ k, y, z });
+        if (isFq(y) && z !== 'F' && rowOwner(y) && !(k.id === c.id && y.id === need?.by?.key)) cands.push({ k, y, z: z || {} });
       }
       if (!l) {
         body = <div className="stack"><p>Este turno ({tLabel(r.t)}) todavía no tiene una persona asignada. Primero elegí quién lo hace; después marcás sus francos.</p></div>;
@@ -514,7 +515,7 @@ function Sheet(props) {
           {opt(null, 'Sin turno ese día', 'No hay que cubrir nada')}
           {f.v === 'F' && <>
             <div className="cr-lbl">¿Qué franquero lo cubre? (opcional)</div>
-            <div className="cr-people">{cands.map(({ k, y, z }) => <button key={k.id + y.id} className="cr-person" aria-pressed={f.fq === k.id + '|' + y.id} onClick={() => set({ fq: k.id + '|' + y.id })}><Avatar emp={{ legajo: rowOwner(y), name: name(rowOwner(y)) }} size={28} title="" /><span>{name(rowOwner(y))}<small>Franquero de {k.name}{z.for ? ` · ahora cubre a ${name(z.for)}` : ' · libre ese día'}</small></span></button>)}</div>
+            <div className="cr-people">{cands.map(({ k, y, z }) => <button key={k.id + y.id} className="cr-person" aria-pressed={f.fq === k.id + '|' + y.id} onClick={() => set({ fq: k.id + '|' + y.id })}><Avatar emp={{ legajo: rowOwner(y), name: name(rowOwner(y)) }} size={28} title="" /><span>{name(rowOwner(y))}<small>Franquero de {k.name}{wkOf(k) !== sheet.wk ? ` (su Semana ${wkOf(k)})` : ''}{z.for ? ` · ahora cubre a ${name(z.for)}` : ' · libre ese día'}</small></span></button>)}</div>
           </>}
         </div>
       );
@@ -529,7 +530,7 @@ function Sheet(props) {
     } else {
       const own = cov.needs.map((n) => ({ n, k: c }));
       const others = cronos.filter((k) => k.id !== c.id).flatMap((k) => baseCoverage(state, k, sheet.date).needs.filter((n) => n.why === 'franco' && !n.by).map((n) => ({ n, k })));
-      const coverOpt = ({ n, k }) => opt({ t: n.t, for: n.forL, to: k.id === c.id ? null : k.id }, `Cubre a ${name(n.forL)}`, `${tLabel(n.t)} · ${k.name}${n.by && n.by.l !== l ? ` · hoy lo cubre ${name(n.by.l)}` : n.by ? ' · ya lo cubre' : ' · sin cubrir'}`, k.id === c.id ? '' : 'green');
+      const coverOpt = ({ n, k }) => opt({ t: n.t, for: n.forL, to: k.id === c.id ? null : k.id }, `Cubre a ${name(n.forL)}`, `${tLabel(n.t)} · ${k.name}${k.id !== c.id && cronWeek(state, k, sheet.date) !== sheet.wk ? ` (su Semana ${cronWeek(state, k, sheet.date)})` : ''}${n.by && n.by.l !== l ? ` · hoy lo cubre ${name(n.by.l)}` : n.by ? ' · ya lo cubre' : ' · sin cubrir'}`, k.id === c.id ? '' : 'green');
       body = (
         <div className="stack">
           <p className="muted small">¿Qué hace {name(l)} este día? {cur && typeof cur === 'object' && cur.for ? `Hoy cubre a ${name(cur.for)}.` : ''}</p>
