@@ -70,7 +70,7 @@ function baseDay(state, cron, dk) {
       if (c.to && c.to !== cron.id) { needs.push({ key: r.id, t: r.t, forL: c.l, why: 'away', to: c.to }); continue; }
       people.push({ key: r.id, l: c.l, t: r.t, kind: 'fijo' });
     } else if (c !== 'F' && !(c.to && c.to !== cron.id) && !gone(state, c.l, dk)) {
-      covers.push({ key: r.id, l: c.l, t: c.t || null, kind: r.k, from: null });
+      covers.push({ key: r.id, l: c.l, t: c.t || null, kind: r.k, from: null, for: c.for || null });
     }
   }
   // Franqueros de otros establecimientos que ese día vienen a este (verde)
@@ -78,18 +78,24 @@ function baseDay(state, cron, dk) {
     if (o.id === cron.id) continue;
     for (const r of o.weeks?.[wk] || []) {
       const c = r.c[d];
-      if (isObj(c) && c.to === cron.id && !gone(state, c.l, dk)) covers.push({ key: `${o.id}/${r.id}`, l: c.l, t: c.t || (isFq(r) ? null : r.t), kind: 'in', from: o.id });
+      if (isObj(c) && c.to === cron.id && !gone(state, c.l, dk)) covers.push({ key: `${o.id}/${r.id}`, l: c.l, t: c.t || (isFq(r) ? null : r.t), kind: 'in', from: o.id, for: c.for || null });
     }
   }
   const byL = new Map();
   for (const c of covers) {
     const e = byL.get(c.l);
     if (!e) byL.set(c.l, c);
-    else { e.from = e.from || c.from; e.t = e.t || c.t; }
+    else { e.from = e.from || c.from; e.t = e.t || c.t; e.for = e.for || c.for; }
   }
   covers = [...byL.values()];
+  // Primero los franqueros que tienen indicado a quién cubren; después, por horario.
   for (const n of needs) {
-    const c = covers.find((x) => !x.covers && x.t === n.t) || covers.find((x) => !x.covers && !x.t);
+    const c = covers.find((x) => !x.covers && x.for && x.for === n.forL);
+    if (c) { c.covers = n; c.t = c.t || n.t; n.by = c; }
+  }
+  for (const n of needs) {
+    if (n.by) continue;
+    const c = covers.find((x) => !x.covers && !x.for && x.t === n.t) || covers.find((x) => !x.covers && !x.for && !x.t);
     if (c) { c.covers = n; c.t = c.t || n.t; n.by = c; }
   }
   return { people, needs, covers };
@@ -134,6 +140,9 @@ export function cronDay(state, cron, dk) {
   ])];
   return { items, needs: b.needs, francos };
 }
+
+/** Cobertura del cronograma base (sin licencias ni novedades) para un día: quién cubre cada franco. */
+export const baseCoverage = (state, cron, dk) => baseDay(state, cron, dk);
 
 export const huecos = (state, cron, dk) => cronDay(state, cron, dk).items.filter((x) => x.state === 'hueco').length;
 
@@ -234,7 +243,7 @@ export function autoPlan(cronos) {
       const avail = fq.filter((r) => r.c[d] && r.c[d] !== 'F');
       avail.forEach((r, i) => {
         const nd = needs[i];
-        r.c[d] = { l: rowOwner(r), t: nd ? nd.t : null };
+        r.c[d] = nd ? { l: rowOwner(r), t: nd.t, for: nd.forL } : { l: rowOwner(r), t: null };
         if (nd) covered++; else idle.push({ cron: cr.id, wk, d, r });
       });
       needs.slice(avail.length).forEach((nd) => left.push({ cron: cr.id, wk, d, ...nd }));
@@ -244,7 +253,7 @@ export function autoPlan(cronos) {
     const i = idle.findIndex((x) => x.wk === l.wk && x.d === l.d && x.cron !== l.cron);
     if (i < 0) continue;
     const x = idle.splice(i, 1)[0];
-    x.r.c[l.d] = { l: rowOwner(x.r), t: l.t, to: l.cron };
+    x.r.c[l.d] = { l: rowOwner(x.r), t: l.t, to: l.cron, for: l.forL };
     moves.push({ ...l, who: rowOwner(x.r), fromCron: x.cron });
     left.splice(left.indexOf(l), 1);
     covered++;

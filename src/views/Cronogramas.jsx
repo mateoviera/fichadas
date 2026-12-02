@@ -5,7 +5,7 @@ import { Icon } from '../components/Icon.jsx';
 import EmployeeDrawer from './EmployeeDrawer.jsx';
 import { todayKey, addDays } from '../lib/time.js';
 import {
-  DEFAULT_CYCLE_START, SHIFTS, MOTIVOS, CUENTA, PATTERNS, dow, mondayOf, weekNo, tLabel, cronDay, huecos, bajasEn, busyOn,
+  DEFAULT_CYCLE_START, baseCoverage, SHIFTS, MOTIVOS, CUENTA, PATTERNS, dow, mondayOf, weekNo, tLabel, cronDay, huecos, bajasEn, busyOn,
   francosAll, franqueros, weekHours, autoPlan, novLine, novDate, isFq, rowOwner, rowHours,
 } from '../lib/cronograma.js';
 
@@ -176,7 +176,7 @@ function WeekGrid({ state, cron, days, today, name, setSheet }) {
     const open = (key) => () => setSheet({ kind: 'menu', cron: cron.id, date: d, key });
     if (!isFq(r) && need?.by) return <td key={di}><button className={`cell franco ${tc}`} onClick={open(need.by.key)}><b>FRANCO</b><span>cubre {short(need.by.l)}</span></button></td>;
     if (!it) return <td key={di}><div className="cell empty" /></td>;
-    const sub = it.state === 'hueco' ? `${short(it.l)} · ${it.absent}` : it.state === 'cub' ? `por ${short(it.l)}` : isFq(r) ? tLabel(it.t) : it.swap ? '⇄ cambio' : it.extras.length ? `+${it.extras[0].h} h` : '';
+    const sub = it.state === 'hueco' ? `${short(it.l)} · ${it.absent}` : it.state === 'cub' ? `por ${short(it.l)}` : isFq(r) ? (it.covering ? `a ${short(it.covering.forL)} · ${tLabel(it.t)}` : tLabel(it.t)) : it.swap ? '⇄ cambio' : it.extras.length ? `+${it.extras[0].h} h` : '';
     return <td key={di}><button className={`cell ${it.state === 'ok' ? '' : it.state} ${it.from || (c && c.to) ? 'green' : ''} ${tc}`} onClick={open(it.key)} title={name(it.worker || it.l)}><b>{it.state === 'hueco' ? 'SIN CUBRIR' : short(it.worker)}</b><span>{sub}</span></button></td>;
   };
   const incoming = dds.map((dd) => dd.items.filter((x) => x.key.includes('/')));
@@ -233,25 +233,33 @@ function Constancias({ state, days, name, cronName, toast }) {
 
 /* ---------------- Editor (solo en la compu) ---------------- */
 
-function Editor({ state, cron, cronos, name, setSheet, start, toast }) {
+function Editor(props) {
+  const { state, cron, cronos, name, cronName, setSheet, start, toast } = props;
   const [wk, setWk] = useState(1);
   const rows = cron.weeks?.[wk] || [];
   const save = (fn) => { const c = clone(cron); fn(c); saveCrono(c); };
-  const cycle = (ri, d) => save((c) => {
-    const r = c.weeks[wk][ri], cur = r.c[d], l = rowOwner(r);
-    if (!isFq(r)) r.c[d] = cur && typeof cur === 'object' ? 'F' : cur === 'F' ? null : { l };
-    else {
-      const order = ['F', '6 a 14', '14 a 22', '22 a 6', null];
-      const i = cur === 'F' ? 0 : cur == null ? 4 : Math.max(0, order.indexOf(cur.t));
-      const nx = order[(i + 1) % order.length];
-      r.c[d] = nx === 'F' ? 'F' : nx == null ? null : { l, t: nx };
-    }
-  });
+  // Un día de referencia de esa semana del ciclo, para saber quién cubre cada franco.
+  const dateFor = (d) => { let m = mondayOf(props.today); if (weekNo(m, start) !== wk) m = addDays(m, 7); return addDays(m, d); };
+  const covs = [0, 1, 2, 3, 4, 5, 6].map((d) => baseCoverage(state, cron, dateFor(d)));
+  const short = (l) => { const w = name(l).split(' '); return w.length > 1 ? `${w[0]} ${w[1][0]}.` : name(l); };
   const dayBtn = (r, ri, d) => {
-    const c = r.c[d];
-    let cls = 'off', txt = '–';
-    if (c === 'F') { cls = 'efr'; txt = 'F'; } else if (c && typeof c === 'object') { cls = c.to ? 'go' : 'on'; txt = isFq(r) ? (c.t ? tShort(c.t) : '?') : '✓'; }
-    return <button key={d} className={`ed ${cls}`} onClick={() => cycle(ri, d)} title={`${DNL[d]}${c && c.to ? ` · en ${state.cronos.find((x) => x.id === c.to)?.name}` : ''}`}>{txt}</button>;
+    const c = r.c[d], cov = covs[d];
+    let cls = 'off', main = '–', sub = '';
+    if (!isFq(r)) {
+      if (c === 'F') {
+        const need = cov.needs.find((n) => n.key === r.id);
+        cls = need?.by ? 'efr' : 'efr nocover'; main = 'Franco'; sub = need?.by ? `cubre ${short(need.by.l)}` : 'sin cubrir';
+      } else if (c && typeof c === 'object') { cls = c.to ? 'go' : 'on'; main = c.to ? 'Otro lugar' : 'Trabaja'; sub = c.to ? cronName(c.to) : ''; }
+    } else if (c === 'F') { cls = 'efr'; main = 'Franco'; }
+    else if (c && typeof c === 'object') {
+      let who = null;
+      if (c.to) { const tc = cronos.find((k) => k.id === c.to); who = tc && baseCoverage(state, tc, dateFor(d)).covers.find((x) => x.l === c.l)?.covers?.forL; }
+      else who = cov.covers.find((x) => x.key === r.id)?.covers?.forL;
+      cls = c.to ? 'go' : 'on';
+      main = who ? `a ${short(who)}` : c.t ? 'A disposición' : 'Sin asignar';
+      sub = `${c.t ? tLabel(c.t) : ''}${c.to ? ` · ${cronName(c.to)}` : ''}`;
+    }
+    return <button key={d} className={`ed big ${cls}`} onClick={() => setSheet({ kind: 'ecell', wk, ri, d, date: dateFor(d) })} title={`${DNL[d]}: tocá para cambiar`}><b>{main}</b>{sub && <small>{sub}</small>}</button>;
   };
   return (
     <div className="cr-editor">
@@ -278,7 +286,7 @@ function Editor({ state, cron, cronos, name, setSheet, start, toast }) {
           <button className="btn sm" onClick={() => { save((c) => { c.weeks[wk === 1 ? 2 : 1] = clone(c.weeks[wk] || []); }); toast(`Semana ${wk} copiada a la otra`); }}>Copiar a Semana {wk === 1 ? 2 : 1}</button>
         </div>
         <button className="btn primary" style={{ justifyContent: 'center', height: 40 }} onClick={() => setSheet({ kind: 'auto', res: autoPlan(cronos) })}>⚡ Armar francos y franqueros automáticamente</button>
-        <p className="muted small">Tocá cada día: <span className="ed on mini">✓</span> trabaja · <span className="ed efr mini">F</span> franco · <span className="ed off mini">–</span> sin turno. Franqueros: <span className="ed on mini">M</span> 6 a 14 · <span className="ed on mini">T</span> 14 a 22 · <span className="ed on mini">N</span> 22 a 06 · <span className="ed go mini">M</span> en otro establecimiento.</p>
+        <p className="muted small">Cada fila es una persona con su horario. Tocá un día para cambiarlo: elegís franco o trabaja y, en los franqueros, <b>a quién cubre</b>. Nada cambia hasta que confirmás. En los francos se ve quién los cubre, o <span style={{ color: 'var(--bad)', fontWeight: 600 }}>sin cubrir</span>; en verde, cuando va a otro establecimiento.</p>
       </div>
       <div className="cr-erows">
         <div className="cr-edays head"><span />{DN.map((d) => <b key={d}>{d}</b>)}<span /></div>
@@ -440,6 +448,64 @@ function Sheet(props) {
       </div>
     );
     foot = <button className="btn primary" disabled={!f.key} onClick={() => setSheet({ kind: 'menu', cron: rc.id, date, key: f.key })}>Seguir</button>;
+  } else if (sheet.kind === 'ecell') {
+    const r = c.weeks[sheet.wk][sheet.ri], l = rowOwner(r), d = sheet.d, cur = r.c[d];
+    const cov = baseCoverage(state, c, sheet.date);
+    title = `${l ? name(l) : 'Sin asignar'} · ${DNL[d]} (Semana ${sheet.wk})`;
+    const pick = (v) => set({ v });
+    const opt = (v, label, sub, cls = '') => <button key={label} className={`cr-person ${cls}`} aria-pressed={JSON.stringify(f.v) === JSON.stringify(v)} onClick={() => pick(v)}><span>{label}{sub && <small>{sub}</small>}</span></button>;
+    if (!isFq(r)) {
+      const need = cov.needs.find((n) => n.key === r.id);
+      // Franqueros que pueden cubrir este franco: los de este establecimiento y los de otros, si ese día trabajan.
+      const cands = [];
+      for (const k of cronos) for (const y of k.weeks?.[sheet.wk] || []) {
+        const z = y.c[d];
+        if (isFq(y) && z && typeof z === 'object' && rowOwner(y) && !(k.id === c.id && y.id === need?.by?.key)) cands.push({ k, y, z });
+      }
+      body = (
+        <div className="stack">
+          <p className="muted small">{tLabel(r.t)} · {c.name}</p>
+          {opt('work', 'Trabaja', tLabel(r.t))}
+          {opt('F', 'Franco', need?.by ? `Lo cubre ${name(need.by.l)}` : 'Hoy nadie lo cubre')}
+          {opt(null, 'Sin turno ese día', 'No hay que cubrir nada')}
+          {f.v === 'F' && <>
+            <div className="cr-lbl">¿Qué franquero lo cubre? (opcional)</div>
+            <div className="cr-people">{cands.map(({ k, y, z }) => <button key={k.id + y.id} className="cr-person" aria-pressed={f.fq === k.id + '|' + y.id} onClick={() => set({ fq: k.id + '|' + y.id })}><Avatar emp={{ legajo: rowOwner(y), name: name(rowOwner(y)) }} size={28} title="" /><span>{name(rowOwner(y))}<small>Franquero de {k.name}{z.for ? ` · ahora cubre a ${name(z.for)}` : ' · libre ese día'}</small></span></button>)}</div>
+          </>}
+        </div>
+      );
+      foot = <button className="btn primary" disabled={f.v === undefined} onClick={() => {
+        const all = clone(cronos);
+        const cc = all.find((k) => k.id === c.id), rr = cc.weeks[sheet.wk][sheet.ri];
+        rr.c[d] = f.v === 'work' ? { l } : f.v === 'F' ? 'F' : null;
+        if (f.v === 'F' && f.fq) { const [kid, yid] = f.fq.split('|'); const k = all.find((x) => x.id === kid), y = k.weeks[sheet.wk].find((x) => x.id === yid); y.c[d] = { l: rowOwner(y), t: r.t, for: l, ...(kid !== c.id ? { to: c.id } : {}) }; }
+        setCronos(all); toast('Guardado'); close();
+      }}>Confirmar</button>;
+    } else {
+      const own = cov.needs.map((n) => ({ n, k: c }));
+      const others = cronos.filter((k) => k.id !== c.id).flatMap((k) => baseCoverage(state, k, sheet.date).needs.filter((n) => n.why === 'franco' && !n.by).map((n) => ({ n, k })));
+      const coverOpt = ({ n, k }) => opt({ t: n.t, for: n.forL, to: k.id === c.id ? null : k.id }, `Cubre a ${name(n.forL)}`, `${tLabel(n.t)} · ${k.name}${n.by && n.by.l !== l ? ` · hoy lo cubre ${name(n.by.l)}` : n.by ? ' · ya lo cubre' : ' · sin cubrir'}`, k.id === c.id ? '' : 'green');
+      body = (
+        <div className="stack">
+          <p className="muted small">¿Qué hace {name(l)} este día? {cur && typeof cur === 'object' && cur.for ? `Hoy cubre a ${name(cur.for)}.` : ''}</p>
+          {opt('F', 'Franco', 'No trabaja')}
+          {own.length > 0 && <div className="cr-lbl">Francos de {c.name}</div>}
+          {own.map(coverOpt)}
+          {others.length > 0 && <div className="cr-lbl">Francos sin cubrir en otros establecimientos</div>}
+          {others.map(coverOpt)}
+          <div className="cr-lbl">Otro</div>
+          {SHIFTS.slice(0, 3).map((t) => opt({ t, for: null, to: null }, `A disposición · ${tLabel(t)}`, 'Trabaja ese horario sin cubrir a nadie en particular'))}
+          {opt(null, 'Sin turno ese día', '')}
+        </div>
+      );
+      foot = <button className="btn primary" disabled={f.v === undefined} onClick={() => {
+        editRows((cc) => {
+          const rr = cc.weeks[sheet.wk][sheet.ri];
+          rr.c[d] = f.v === 'F' ? 'F' : f.v === null ? null : { l, t: f.v.t, ...(f.v.for ? { for: f.v.for } : {}), ...(f.v.to ? { to: f.v.to } : {}) };
+        });
+        toast('Guardado'); close();
+      }}>Confirmar</button>;
+    }
   } else if (sheet.kind === 'reemplazo' || sheet.kind === 'quitarBaja') {
     const l = sheet.l;
     title = sheet.kind === 'reemplazo' ? `Reemplazar a ${name(l)}` : `Quitar el puesto de ${name(l)}`;

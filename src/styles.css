@@ -904,3 +904,8 @@ kbd { font: 500 10.5px var(--font-mono); padding: 2px 5px; border-radius: 5px; b
   .modal { border-radius: 20px 20px 0 0; max-height: 90vh; width: 100% !important; }
   .cr-card .cr-tags { flex-direction: row; flex-wrap: wrap; grid-column: 2 / -1; justify-content: flex-start; }
 }
+.ed.big { height: auto; min-height: 46px; padding: 4px 3px; display: flex; flex-direction: column; justify-content: center; gap: 1px; line-height: 1.15; }
+.ed.big b { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ed.big small { font-size: 10.5px; font-weight: 500; opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ed.efr.nocover { box-shadow: inset 0 0 0 1.5px var(--bad); }
+.cr-person.green[aria-pressed='false'] small { color: var(--ok); }

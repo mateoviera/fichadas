@@ -85,7 +85,7 @@ test('armado automático: el franquero se asigna al franco y lo que sobra queda 
   s.cronos[0].weeks[1][2].c = [{ l: '2' }, { l: '2' }, 'F', 'F', null, null, { l: '2' }];
   const r = autoPlan(s.cronos);
   const fq = r.plan[0].weeks[1][2].c;
-  assert.deepEqual(fq[0], { l: '2', t: '6 a 14' }); // lunes: franco de Ana
-  assert.deepEqual(fq[6], { l: '2', t: '6 a 14' }); // domingo: franco de Ana
+  assert.deepEqual(fq[0], { l: '2', t: '6 a 14', for: '1' }); // lunes: franco de Ana
+  assert.deepEqual(fq[6], { l: '2', t: '6 a 14', for: '1' }); // domingo: franco de Ana
   assert.equal(fq[1].t, null); // martes sin francos: a disposición
 });
