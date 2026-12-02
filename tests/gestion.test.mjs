@@ -21,7 +21,7 @@ test('guardia de 48 h: domingo 22:00 → martes 22:00 es un solo turno', () => {
   assert.equal(rows.length, 1);
   assert.equal(rows[0].date, '2026-11-01');
   assert.deepEqual(rows[0].issues, []);
-  assert.equal(rows[0].workedMin, 48 * 60 - 7);
+  assert.equal(rows[0].workedMin, 48 * 60); // entró 5 min tarde y salió 2 min antes, dentro de la tolerancia: cuenta el turno completo
   assert.equal(rows[0].inst.label, '22:00–22:00 (+2)');
 });
 

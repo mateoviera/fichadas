@@ -118,7 +118,7 @@ test('turno incompleto + fichada suelta del mismo día: primera = ingreso, últi
   assert.ok(r.issues.includes('tarde'));
   assert.equal(r.lateMin, 152);
   assert.ok(!r.issues.includes('sin_ingreso'));
-  assert.equal(r.workedMin, 144);
+  assert.equal(r.workedMin, 148); // salió 4 min antes, dentro de la tolerancia: cuenta hasta las 13:00
   assert.equal(r.missingMin, 0);
 });
 

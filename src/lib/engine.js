@@ -364,10 +364,11 @@ function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, out
   // Solo cuentan como trabajadas las horas con ingreso Y egreso fichados.
   // Con turno programado, se cuentan solo las horas dentro del horario: lo anterior al ingreso
   // va a "llegada temprana" (earlyArrMin) y lo posterior al egreso a "horas extra" (extraMin).
+  // Dentro de la tolerancia (ingreso hasta tolIn min tarde, egreso hasta tolOut min antes) se cuenta el turno completo.
   let workedMin = 0;
   if (entry && exit) {
     workedMin = inst && !outside
-      ? Math.max(0, Math.round((Math.min(exit.t, inst.end) - Math.max(entry.t, inst.start)) / MIN))
+      ? Math.max(0, Math.round(((issues.includes('anticipada') ? Math.min(exit.t, inst.end) : inst.end) - (issues.includes('tarde') ? Math.max(entry.t, inst.start) : inst.start)) / MIN))
       : Math.round((exit.t - entry.t) / MIN);
   }
   // Si falta una de las dos fichadas de un turno programado, las horas del turno
