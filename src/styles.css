@@ -804,6 +804,10 @@ kbd { font: 500 10.5px var(--font-mono); padding: 2px 5px; border-radius: 5px; b
 .pill.fq { background: color-mix(in srgb, #7c3aed 14%, var(--surface)); color: #7c3aed; }
 .cr-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .cr-chip { width: auto !important; padding: 0 14px !important; height: 34px; flex: none; white-space: nowrap; }
+.cr-cats { align-items: center; margin-bottom: 8px; }
+.cr-cats > .muted { flex: none; margin-right: 2px; }
+.cr-cat { height: 30px; font-size: 13px; gap: 6px; }
+.cr-cat small { font-size: 11px; opacity: .7; margin-left: 6px; }
 .cr-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); margin-left: 6px; vertical-align: 1px; }
 .cr-baja { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--warn-soft); border: 1.5px solid var(--warn); }
 .cr-baja > span:nth-child(2) { flex: 1 1 220px; display: flex; flex-direction: column; }

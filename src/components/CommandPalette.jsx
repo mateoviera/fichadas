@@ -31,6 +31,7 @@ export default function CommandPalette({ open, onClose, sections }) {
     const actions = [
       { key: 'a-task', icon: 'plus', label: 'Nueva tarea', hint: 'tarea recordatorio pendiente', run: () => setTask({}) },
       { key: 'a-req', icon: 'plane', label: 'Nueva solicitud', hint: 'vacaciones licencia franco permiso ausencia', run: () => setRequest({}) },
+      { key: 'a-manual', icon: 'book', label: 'Descargar manual de uso', hint: 'ayuda pdf instructivo guia', run: () => { const a = document.createElement('a'); a.href = 'manual.pdf'; a.download = 'Manual de uso - Gestión de Personal.pdf'; a.click(); } },
       { key: 'a-files', icon: 'upload', label: 'Cargar archivos del reloj', hint: 'fichadas txt importar', run: () => go('#archivos') },
       { key: 'a-person', icon: 'users', label: 'Agregar persona', hint: 'alta nuevo empleado', run: () => { sessionStorage.setItem('personal-add', '1'); go('#personal'); window.dispatchEvent(new Event('personal-add')); } },
     ];

@@ -14,6 +14,10 @@ const DNL = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'D
 const dm = (k) => `${Number(k.slice(8))}/${Number(k.slice(5, 7))}`;
 const tShort = (t) => ({ '6 a 14': 'M', '14 a 22': 'T', '22 a 6': 'N', '9 a 13 y 17 a 21': 'C', '8 a 16': 'D' })[t] || '?';
 const clone = (o) => JSON.parse(JSON.stringify(o));
+/** Categorías en uso (Enfermería, HDD…), ordenadas. */
+const catsOf = (cronos) => [...new Set(cronos.map((c) => (c.cat || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+const NOCAT = '__sin';
+const readCat = () => { try { return localStorage.getItem('crono-cat') || ''; } catch { return ''; } };
 const useWide = () => {
   const [w, setW] = useState(() => (typeof window === 'undefined' ? 1200 : window.innerWidth));
   useEffect(() => { const on = () => setW(window.innerWidth); window.addEventListener('resize', on); return () => window.removeEventListener('resize', on); }, []);
@@ -26,20 +30,26 @@ export default function Cronogramas() {
   const wide = useWide();
   const today = todayKey();
   const cronos = state.cronos || [];
+  const cats = catsOf(cronos);
+  const [catF, setCatF] = useState(readCat);
+  const pickCat = (v) => { setCatF(v); try { localStorage.setItem('crono-cat', v); } catch { /* sin almacenamiento */ } };
+  const activeCat = catF === NOCAT || cats.includes(catF) ? catF : '';
+  const shown = activeCat ? cronos.filter((c) => (activeCat === NOCAT ? !(c.cat || '').trim() : (c.cat || '').trim() === activeCat)) : cronos;
   const [ci, setCi] = useState(cronos[0]?.id || '');
   const [day, setDay] = useState(today);
   const [view, setView] = useState('dia');
   const [edit, setEdit] = useState(false);
   const [sheet, setSheet] = useState(null);
   const [person, setPerson] = useState(null);
-  const cron = cronos.find((c) => c.id === ci) || cronos[0];
+  // Mientras se edita, el cronograma elegido sigue a la vista aunque se le cambie la categoría.
+  const cron = shown.find((c) => c.id === ci) || (edit && cronos.find((c) => c.id === ci)) || shown[0] || cronos[0];
   const start = state.settings.cronoStart || DEFAULT_CYCLE_START;
   const mon = mondayOf(day);
   const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(mon, i));
   const name = (l) => state.employees[l]?.name || (l ? `Leg. ${l}` : '');
   const cronName = (id) => cronos.find((c) => c.id === id)?.name || 'Otro establecimiento';
   const hours = useMemo(() => weekHours(state, mon), [state, mon]);
-  const ctx = { state, cron, cronos, day, days, today, name, cronName, hours, toast, setSheet, setPerson };
+  const ctx = { state, cron, cronos, cats, catF: activeCat === NOCAT ? '' : activeCat, day, days, today, name, cronName, hours, toast, setSheet, setPerson };
 
   if (!cronos.length) {
     return (
@@ -69,8 +79,18 @@ export default function Cronogramas() {
         </div>
       </div>
 
+      {cats.length > 0 && (
+        <div className="cr-chips cr-cats" role="group" aria-label="Categoría">
+          <span className="muted small">Categoría</span>
+          {[['', 'Todas'], ...cats.map((k) => [k, k]), ...(cronos.some((c) => !(c.cat || '').trim()) ? [[NOCAT, 'Sin categoría']] : [])].map(([k, l]) => (
+            <button key={k || 'todas'} className="chip cr-chip cr-cat" aria-pressed={activeCat === k} onClick={() => pickCat(k)}>
+              {l}{k && k !== NOCAT && <small>{cronos.filter((c) => (c.cat || '').trim() === k).length}</small>}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="cr-chips">
-        {cronos.map((c) => (
+        {shown.map((c) => (
           <button key={c.id} className="chip cr-chip" aria-pressed={c.id === cron.id} onClick={() => setCi(c.id)}>
             {c.name}{days.some((d) => d >= today && huecos(state, c, d)) && <span className="cr-dot" />}
           </button>
@@ -234,7 +254,7 @@ function Constancias({ state, days, name, cronName, toast }) {
 /* ---------------- Editor (solo en la compu) ---------------- */
 
 function Editor(props) {
-  const { state, cron, cronos, name, cronName, setSheet, start, toast } = props;
+  const { state, cron, cronos, cats, name, cronName, setSheet, start, toast } = props;
   const [wk, setWk] = useState(1);
   const rows = cron.weeks?.[wk] || [];
   const save = (fn) => { const c = clone(cron); fn(c); saveCrono(c); };
@@ -277,6 +297,10 @@ function Editor(props) {
               <option value="">Cualquiera</option>
               {Object.values(state.establishments).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
             </select>
+          </label>
+          <label className="field" style={{ minWidth: 180 }}><span>Categoría</span>
+            <input className="input" list="crono-cats" value={cron.cat || ''} placeholder="Ej.: Enfermería, HDD" onChange={(e) => save((c) => { c.cat = e.target.value; })} onBlur={(e) => save((c) => { c.cat = e.target.value.trim(); })} />
+            <datalist id="crono-cats">{cats.map((k) => <option key={k} value={k} />)}</datalist>
           </label>
           <label className="field"><span>Semana 1 empezó el lunes</span>
             <input type="date" className="input" value={start} onChange={(e) => e.target.value && setSettings({ cronoStart: mondayOf(e.target.value) })} />
@@ -350,7 +374,7 @@ function Opts({ list, value, onChange }) {
 }
 
 function Sheet(props) {
-  const { state, sheet, setSheet, name, cronName, toast, hours, cronos, cron } = props;
+  const { state, sheet, setSheet, name, cronName, toast, hours, cronos, cron, cats, catF } = props;
   const [f, setF] = useState({ h: 8, cuenta: 'Horas extra' });
   const set = (p) => setF((x) => ({ ...x, ...p }));
   const close = () => setSheet(null);
@@ -604,6 +628,10 @@ function Sheet(props) {
     body = (
       <div className="stack">
         <label className="field"><span>Nombre</span><input className="input" value={f.name || ''} onChange={(e) => set({ name: e.target.value })} placeholder="Ej.: Hospital de día" /></label>
+        <div className="cr-lbl">Categoría</div>
+        {cats.length > 0 && <Opts list={cats} value={f.cat ?? catF} onChange={(v) => set({ cat: v })} />}
+        <input className="input" list="crono-cats-new" value={f.cat ?? catF} onChange={(e) => set({ cat: e.target.value })} placeholder={cats.length ? 'O escribí una nueva' : 'Ej.: Enfermería, HDD'} />
+        <datalist id="crono-cats-new">{cats.map((k) => <option key={k} value={k} />)}</datalist>
         <div className="cr-lbl">¿Cómo arrancar?</div>
         <Opts list={['Turnos 6 a 14, 14 a 22, 22 a 06 y franquero', 'Vacío', ...(cronos.length ? ['Copiar de otro'] : [])]} value={f.base} onChange={(v) => set({ base: v })} />
         {f.base === 'Copiar de otro' && <><Opts list={cronos.map((k) => k.name)} value={f.from} onChange={(v) => set({ from: v })} /><label className="row small"><input type="checkbox" checked={!!f.people} onChange={(e) => set({ people: e.target.checked })} /> Copiar también las personas</label></>}
@@ -617,7 +645,7 @@ function Sheet(props) {
         Object.values(weeks).forEach((rows) => rows.forEach((r) => { r.id = newId(); r.c = r.c.map((z) => (!f.people ? null : z && typeof z === 'object' ? { l: z.l, t: z.t } : z)); }));
       } else { const rows = [blank('6 a 14'), blank('14 a 22'), blank('22 a 6'), blank(null, 'franquero')]; weeks = { 1: rows, 2: clone(rows) }; }
       const id = newId();
-      saveCrono({ id, name: f.name.trim(), est: '', weeks });
+      saveCrono({ id, name: f.name.trim(), est: '', cat: (f.cat ?? catF ?? '').trim(), weeks });
       toast(`Cronograma «${f.name.trim()}» creado`); close();
     }}>Crear cronograma</button>;
   } else if (sheet.kind === 'crenombrar') {

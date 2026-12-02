@@ -32,6 +32,9 @@ const CONFIG = [
   ['ajustes', 'Ajustes', 'gear'],
 ];
 const ALL = [...NAV, ...CONFIG];
+// Manual en PDF (public/manual.pdf), con datos de ejemplo ficticios.
+export const MANUAL_URL = 'manual.pdf';
+export const MANUAL_FILE = 'Manual de uso - Gestión de Personal.pdf';
 
 function useHash() {
   const read = () => {
@@ -151,6 +154,10 @@ function Main({ user }) {
           {NAV.map(link)}
           <div className="side-group">Configuración</div>
           {CONFIG.map(link)}
+          <a href={MANUAL_URL} download={MANUAL_FILE} className="side-link" title="Descargar el manual de uso en PDF">
+            <Icon name="book" />
+            <span className="side-label">Manual de uso</span>
+          </a>
         </nav>
         {user && <UserBox user={user} />}
       </aside>
