@@ -53,7 +53,8 @@ export default function Cronogramas() {
   const name = (l) => state.employees[l]?.name || (l ? `Leg. ${l}` : '');
   const cronName = (id) => cronos.find((c) => c.id === id)?.name || 'Otro establecimiento';
   const hours = useMemo(() => weekHours(state, mon), [state, mon]);
-  const ctx = { state, cron, cronos, setCi, cats, catF: activeCat === NOCAT ? '' : activeCat, day, days, today, name, cronName, hours, toast, setSheet, setPerson };
+  const openDay = (d) => { setDay(d); setView('dia'); };
+  const ctx = { state, cron, cronos, setCi, openDay, cats, catF: activeCat === NOCAT ? '' : activeCat, day, days, today, name, cronName, hours, toast, setSheet, setPerson };
 
   if (!cronos.length) {
     return (
@@ -114,6 +115,18 @@ export default function Cronogramas() {
 
       {editing ? <Editor {...ctx} start={start} /> : (
         <>
+          {view === 'semana' && wide ? (
+            // En la vista semanal no se elige un día: solo se cambia de semana.
+            <div className="cr-week cr-weeknav panel">
+              <button className="btn sm ghost" onClick={() => setDay(addDays(day, -7))} aria-label="Semana anterior">‹</button>
+              <div className="cr-weeklbl">
+                <b>Semana {weekNo(day, start)}</b><span className="muted">{dm(days[0])} al {dm(days[6])}</span>
+                {(() => { const n = days.reduce((a, d) => a + huecos(state, cron, d), 0); return n > 0 && <span className="pill bad">{n} sin cubrir</span>; })()}
+                {!days.includes(today) && <button className="btn sm soft" onClick={() => setDay(today)}>Ir a esta semana</button>}
+              </div>
+              <button className="btn sm ghost" onClick={() => setDay(addDays(day, 7))} aria-label="Semana siguiente">›</button>
+            </div>
+          ) : (
           <div className="cr-week panel">
             <button className="btn sm ghost" onClick={() => setDay(addDays(day, -7))} aria-label="Semana anterior">‹</button>
             {days.map((d) => (
@@ -123,6 +136,7 @@ export default function Cronogramas() {
             ))}
             <button className="btn sm ghost" onClick={() => setDay(addDays(day, 7))} aria-label="Semana siguiente">›</button>
           </div>
+          )}
           <div className="cr-main">
             <div className="stack">{view === 'semana' && wide ? <WeekGrid {...ctx} /> : <DayView {...ctx} />}</div>
             <Constancias {...ctx} />
@@ -186,7 +200,7 @@ function SlotCard({ x, name, cronName, hours, onClick }) {
 
 /* ---------------- Semana (grilla como la planilla) ---------------- */
 
-function WeekGrid({ state, cron, days, today, name, setSheet }) {
+function WeekGrid({ state, cron, days, today, name, setSheet, openDay }) {
   const wk = cronWeek(state, cron, days[0]);
   const rows = ordered(cron.weeks?.[wk] || []).map((x) => x.r);
   const dds = days.map((d) => cronDay(state, cron, d));
@@ -207,7 +221,7 @@ function WeekGrid({ state, cron, days, today, name, setSheet }) {
   return (
     <div className="panel table-wrap">
       <table className="cr-grid">
-        <thead><tr><th className="rowh">Turno · Semana {wk}</th>{days.map((d) => <th key={d} className={d === today ? 'today' : ''}>{DN[dow(d)]} {dm(d)}</th>)}<th className="hs">Hs</th></tr></thead>
+        <thead><tr><th className="rowh">Turno · Semana {wk}</th>{days.map((d) => <th key={d} className={d === today ? 'today' : ''}><button className="cr-thday" onClick={() => openDay(d)} title="Ver este día">{DN[dow(d)]} {dm(d)}</button></th>)}<th className="hs">Hs</th></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} className={isFq(r) ? 'fqrow' : ''}>
