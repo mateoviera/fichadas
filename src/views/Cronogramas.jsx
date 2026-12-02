@@ -462,6 +462,10 @@ function Sheet(props) {
         const z = y.c[d];
         if (isFq(y) && z && typeof z === 'object' && rowOwner(y) && !(k.id === c.id && y.id === need?.by?.key)) cands.push({ k, y, z });
       }
+      if (!l) {
+        body = <div className="stack"><p>Este turno ({tLabel(r.t)}) todavía no tiene una persona asignada. Primero elegí quién lo hace; después marcás sus francos.</p></div>;
+        foot = <button className="btn primary" onClick={() => go('eperson')}>Asignar persona</button>;
+      } else {
       body = (
         <div className="stack">
           <p className="muted small">{tLabel(r.t)} · {c.name}</p>
@@ -481,6 +485,7 @@ function Sheet(props) {
         if (f.v === 'F' && f.fq) { const [kid, yid] = f.fq.split('|'); const k = all.find((x) => x.id === kid), y = k.weeks[sheet.wk].find((x) => x.id === yid); y.c[d] = { l: rowOwner(y), t: r.t, for: l, ...(kid !== c.id ? { to: c.id } : {}) }; }
         setCronos(all); toast('Guardado'); close();
       }}>Confirmar</button>;
+      }
     } else {
       const own = cov.needs.map((n) => ({ n, k: c }));
       const others = cronos.filter((k) => k.id !== c.id).flatMap((k) => baseCoverage(state, k, sheet.date).needs.filter((n) => n.why === 'franco' && !n.by).map((n) => ({ n, k })));
@@ -512,7 +517,7 @@ function Sheet(props) {
     body = sheet.kind === 'reemplazo'
       ? <div className="stack"><p className="muted small">Quien elijas ocupa todos sus turnos en Semana 1 y 2 de {c.name}.</p><PersonPicker state={state} date={props.today} exclude={[l]} value={f.who} onPick={(w) => set({ who: w })} /></div>
       : <p>Se sacan sus turnos de {c.name} en Semana 1 y 2. Los francos que cubría quedan sin cubrir hasta que asignes a alguien.</p>;
-    foot = <button className={`btn ${sheet.kind === 'reemplazo' ? 'primary' : 'danger'}`} disabled={sheet.kind === 'reemplazo' && !f.who} onClick={() => {
+    foot = <button className={`btn ${sheet.kind === 'reemplazo' ? 'primary' : 'danger'}`} disabled={!l || (sheet.kind === 'reemplazo' && !f.who)} onClick={() => {
       editRows((cc) => [1, 2].forEach((w) => {
         cc.weeks[w] = (cc.weeks[w] || []).map((r) => ({ ...r, c: r.c.map((x) => (x && typeof x === 'object' && x.l === l ? (sheet.kind === 'reemplazo' ? { ...x, l: f.who } : null) : x)) })).filter((r) => r.c.some((x) => x) || rowOwner(r));
       }));

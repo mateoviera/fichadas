@@ -66,6 +66,7 @@ function baseDay(state, cron, dk) {
     const owner = rowOwner(r);
     if (!isFq(r)) {
       if (c === 'F') { if (owner && !gone(state, owner, dk)) needs.push({ key: r.id, t: r.t, forL: owner, why: 'franco' }); continue; }
+      if (!c.l) continue; // fila sin persona asignada
       if (gone(state, c.l, dk)) { needs.push({ key: r.id, t: r.t, forL: c.l, why: 'baja' }); continue; }
       if (c.to && c.to !== cron.id) { needs.push({ key: r.id, t: r.t, forL: c.l, why: 'away', to: c.to }); continue; }
       people.push({ key: r.id, l: c.l, t: r.t, kind: 'fijo' });
@@ -149,7 +150,7 @@ export const huecos = (state, cron, dk) => cronDay(state, cron, dk).items.filter
 /** Personas de baja que todavía figuran en el cronograma. */
 export function bajasEn(state, cron, dk) {
   const ls = new Set();
-  Object.values(cron.weeks || {}).flat().forEach((r) => r.c.forEach((c) => { if (isObj(c) && gone(state, c.l, dk)) ls.add(c.l); }));
+  Object.values(cron.weeks || {}).flat().forEach((r) => r.c.forEach((c) => { if (isObj(c) && c.l && gone(state, c.l, dk)) ls.add(c.l); }));
   return [...ls];
 }
 
