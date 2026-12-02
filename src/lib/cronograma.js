@@ -19,6 +19,10 @@ export function weekNo(dk, start = DEFAULT_CYCLE_START) {
   const weeks = Math.floor(Math.round((keyToTs(mondayOf(dk)) - keyToTs(mondayOf(start))) / DAY) / 7);
   return (((weeks % 2) + 2) % 2) + 1;
 }
+/** Lunes en que empezó la Semana 1 de ese cronograma (cada establecimiento tiene el suyo). */
+export const cronStart = (state, cron) => cron?.start || state?.settings?.cronoStart || DEFAULT_CYCLE_START;
+/** Semana 1 o 2 de ese cronograma en una fecha. */
+export const cronWeek = (state, cron, dk) => weekNo(dk, cronStart(state, cron));
 export const tLabel = (t) => (t ? `${t.replace(/\b22 a 6\b/, '22 a 06')} h` : 'Horario a confirmar');
 export const tRank = (t) => { const i = TORDER.indexOf(t); return i < 0 ? 99 : i; };
 
@@ -56,7 +60,7 @@ const leaveOf = (state, l, dk) => state.leaves.find((x) => x.legajo === l && (!x
 const same = (n, cron, date, key) => n.cron === cron && n.date === date && n.key === key;
 
 function baseDay(state, cron, dk) {
-  const wk = weekNo(dk, state.settings?.cronoStart), d = dow(dk);
+  const wk = cronWeek(state, cron, dk), d = dow(dk);
   const rows = cron.weeks?.[wk] || [];
   const people = [], needs = [];
   let covers = [];
@@ -77,7 +81,7 @@ function baseDay(state, cron, dk) {
   // Franqueros de otros establecimientos que ese día vienen a este (verde)
   for (const o of state.cronos || []) {
     if (o.id === cron.id) continue;
-    for (const r of o.weeks?.[wk] || []) {
+    for (const r of o.weeks?.[cronWeek(state, o, dk)] || []) {
       const c = r.c[d];
       if (isObj(c) && c.to === cron.id && !gone(state, c.l, dk)) covers.push({ key: `${o.id}/${r.id}`, l: c.l, t: c.t || (isFq(r) ? null : r.t), kind: 'in', from: o.id, for: c.for || null });
     }
@@ -134,7 +138,7 @@ export function cronDay(state, cron, dk) {
     items.push({ key: n.key, t: n.t, l: n.forL, worker: cover?.who || null, state: cover ? 'cub' : 'hueco', absent: n.why === 'franco' ? 'Franco' : n.why === 'baja' ? 'De baja' : 'En otro establecimiento', why: n.why, cover, extras: [], notes: ns.filter((x) => x.type === 'nota'), kind: 'need' });
   });
   items.sort((x, y) => tRank(x.t) - tRank(y.t));
-  const wk = weekNo(dk, state.settings?.cronoStart), d = dow(dk);
+  const wk = cronWeek(state, cron, dk), d = dow(dk);
   const francos = [...new Set([
     ...b.needs.filter((n) => n.why === 'franco').map((n) => n.forL),
     ...(cron.weeks?.[wk] || []).filter((r) => isFq(r) && r.c[d] === 'F').map(rowOwner).filter((l) => l && !gone(state, l, dk)),

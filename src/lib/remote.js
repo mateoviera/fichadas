@@ -105,9 +105,9 @@ const COLLECTIONS = [
     optional: true,
     list: (s) => s.cronos || [],
     key: (x) => x.id,
-    // La categoría (Enfermería, HDD…) viaja dentro de weeks como «_cat», así no hace falta otra columna.
-    toRow: (x) => ({ id: x.id, name: x.name || '', est_id: x.est || '', weeks: { ...(x.weeks || {}), ...(x.cat ? { _cat: x.cat } : {}) }, updated_at: x.updatedAt || null, updated_by: x.updatedBy || '' }),
-    fromRows: (rows) => rows.map((r) => { const { _cat, ...weeks } = r.weeks || {}; return { id: r.id, name: r.name, est: r.est_id || '', cat: _cat || '', weeks, updatedAt: Number(r.updated_at) || null, updatedBy: r.updated_by || '' }; }).sort((a, b) => a.name.localeCompare(b.name, 'es')),
+    // La categoría (Enfermería, HDD…) y el inicio de la Semana 1 viajan dentro de weeks como «_cat» y «_start», así no hace falta otra columna.
+    toRow: (x) => ({ id: x.id, name: x.name || '', est_id: x.est || '', weeks: { ...(x.weeks || {}), ...(x.cat ? { _cat: x.cat } : {}), ...(x.start ? { _start: x.start } : {}) }, updated_at: x.updatedAt || null, updated_by: x.updatedBy || '' }),
+    fromRows: (rows) => rows.map((r) => { const { _cat, _start, ...weeks } = r.weeks || {}; return { id: r.id, name: r.name, est: r.est_id || '', cat: _cat || '', start: _start || '', weeks, updatedAt: Number(r.updated_at) || null, updatedBy: r.updated_by || '' }; }).sort((a, b) => a.name.localeCompare(b.name, 'es')),
   },
   {
     name: 'cronoNov',

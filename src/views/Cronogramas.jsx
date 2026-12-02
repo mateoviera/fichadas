@@ -1,12 +1,12 @@
 import { useMemo, useState, useEffect } from 'react';
-import { useStore, saveCrono, setCronos, addCronoNov, removeCronoNov, setSettings, newId } from '../lib/store.js';
+import { useStore, saveCrono, setCronos, addCronoNov, removeCronoNov, newId } from '../lib/store.js';
 import { Modal, Avatar, useToast } from '../components/ui.jsx';
 import { Icon } from '../components/Icon.jsx';
 import EmployeeDrawer from './EmployeeDrawer.jsx';
 import { todayKey, addDays } from '../lib/time.js';
 import {
-  DEFAULT_CYCLE_START, baseCoverage, SHIFTS, MOTIVOS, CUENTA, dow, mondayOf, weekNo, tLabel, cronDay, huecos, bajasEn, busyOn,
-  francosAll, franqueros, weekHours, tRank, novLine, novDate, isFq, rowOwner, rowHours,
+  baseCoverage, SHIFTS, MOTIVOS, CUENTA, dow, mondayOf, weekNo, tLabel, cronDay, huecos, bajasEn, busyOn,
+  francosAll, franqueros, weekHours, tRank, cronStart, cronWeek, novLine, novDate, isFq, rowOwner, rowHours,
 } from '../lib/cronograma.js';
 
 const DN = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
@@ -37,7 +37,9 @@ export default function Cronogramas() {
   const pickCat = (v) => { setCatF(v); try { localStorage.setItem('crono-cat', v); } catch { /* sin almacenamiento */ } };
   const activeCat = catF === NOCAT || cats.includes(catF) ? catF : '';
   const shown = activeCat ? cronos.filter((c) => (activeCat === NOCAT ? !(c.cat || '').trim() : (c.cat || '').trim() === activeCat)) : cronos;
-  const [ci, setCi] = useState(cronos[0]?.id || '');
+  // El cronograma elegido se recuerda (también al entrar al editor, cambiar de sección o recargar).
+  const [ci, setCiState] = useState(() => { try { return localStorage.getItem('crono-sel') || cronos[0]?.id || ''; } catch { return cronos[0]?.id || ''; } });
+  const setCi = (id) => { setCiState(id); try { localStorage.setItem('crono-sel', id); } catch { /* sin almacenamiento */ } };
   const [day, setDay] = useState(today);
   const [view, setView] = useState('dia');
   const [edit, setEdit] = useState(false);
@@ -45,13 +47,13 @@ export default function Cronogramas() {
   const [person, setPerson] = useState(null);
   // Mientras se edita, el cronograma elegido sigue a la vista aunque se le cambie la categoría.
   const cron = shown.find((c) => c.id === ci) || (edit && cronos.find((c) => c.id === ci)) || shown[0] || cronos[0];
-  const start = state.settings.cronoStart || DEFAULT_CYCLE_START;
+  const start = cronStart(state, cron);
   const mon = mondayOf(day);
   const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(mon, i));
   const name = (l) => state.employees[l]?.name || (l ? `Leg. ${l}` : '');
   const cronName = (id) => cronos.find((c) => c.id === id)?.name || 'Otro establecimiento';
   const hours = useMemo(() => weekHours(state, mon), [state, mon]);
-  const ctx = { state, cron, cronos, cats, catF: activeCat === NOCAT ? '' : activeCat, day, days, today, name, cronName, hours, toast, setSheet, setPerson };
+  const ctx = { state, cron, cronos, setCi, cats, catF: activeCat === NOCAT ? '' : activeCat, day, days, today, name, cronName, hours, toast, setSheet, setPerson };
 
   if (!cronos.length) {
     return (
@@ -76,7 +78,7 @@ export default function Cronogramas() {
         </div>
         <div className="row">
           {wide && !editing && <div className="seg" role="group" aria-label="Vista">{[['dia', 'Día'], ['semana', 'Semana']].map(([k, l]) => <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div>}
-          {wide && <button className={`btn ${editing ? 'primary' : 'soft'}`} onClick={() => setEdit(!edit)}>{editing ? 'Listo' : '✎ Editar cronograma'}</button>}
+          {wide && <button className={`btn ${editing ? 'primary' : 'soft'}`} onClick={() => { setCi(cron.id); setEdit(!edit); }}>{editing ? 'Listo' : '✎ Editar cronograma'}</button>}
           {!editing && <button className="btn primary" onClick={() => setSheet({ kind: 'rapida', date: day, cron: cron.id })}><Icon name="plus" size={15} />Novedad</button>}
         </div>
       </div>
@@ -185,7 +187,7 @@ function SlotCard({ x, name, cronName, hours, onClick }) {
 /* ---------------- Semana (grilla como la planilla) ---------------- */
 
 function WeekGrid({ state, cron, days, today, name, setSheet }) {
-  const wk = weekNo(days[0], state.settings.cronoStart || DEFAULT_CYCLE_START);
+  const wk = cronWeek(state, cron, days[0]);
   const rows = ordered(cron.weeks?.[wk] || []).map((x) => x.r);
   const dds = days.map((d) => cronDay(state, cron, d));
   const short = (l) => { const w = name(l).split(' '); return w.length > 1 ? `${w[0]} ${w[1][0]}.` : name(l); };
@@ -305,7 +307,7 @@ function Editor(props) {
             <datalist id="crono-cats">{cats.map((k) => <option key={k} value={k} />)}</datalist>
           </label>
           <label className="field"><span>Semana 1 empezó el lunes</span>
-            <input type="date" className="input" value={start} onChange={(e) => e.target.value && setSettings({ cronoStart: mondayOf(e.target.value) })} />
+            <input type="date" className="input" value={start} onChange={(e) => e.target.value && save((c) => { c.start = mondayOf(e.target.value); })} />
           </label>
           <span className="spacer" />
           <div className="seg">{[1, 2].map((w) => <button key={w} aria-pressed={wk === w} onClick={() => setWk(w)}>Semana {w}</button>)}</div>
@@ -386,7 +388,7 @@ function Opts({ list, value, onChange }) {
 }
 
 function Sheet(props) {
-  const { state, sheet, setSheet, name, cronName, toast, hours, cronos, cron, cats, catF } = props;
+  const { state, sheet, setSheet, name, cronName, toast, hours, cronos, cron, cats, catF, setCi } = props;
   const [f, setF] = useState({ h: 8, cuenta: 'Horas extra' });
   const set = (p) => setF((x) => ({ ...x, ...p }));
   const close = () => setSheet(null);
@@ -494,7 +496,9 @@ function Sheet(props) {
       const need = cov.needs.find((n) => n.key === r.id);
       // Franqueros que pueden cubrir este franco: los de este establecimiento y los de otros, si ese día trabajan.
       const cands = [];
-      for (const k of cronos) for (const y of k.weeks?.[sheet.wk] || []) {
+      // Cada cronograma tiene su propia Semana 1: se busca la semana de cada uno en esa fecha.
+      const wkOf = (k) => (k.id === c.id ? sheet.wk : cronWeek(state, k, sheet.date));
+      for (const k of cronos) for (const y of k.weeks?.[wkOf(k)] || []) {
         const z = y.c[d];
         if (isFq(y) && z && typeof z === 'object' && rowOwner(y) && !(k.id === c.id && y.id === need?.by?.key)) cands.push({ k, y, z });
       }
@@ -518,7 +522,7 @@ function Sheet(props) {
         const all = clone(cronos);
         const cc = all.find((k) => k.id === c.id), rr = cc.weeks[sheet.wk][sheet.ri];
         rr.c[d] = f.v === 'work' ? { l } : f.v === 'F' ? 'F' : null;
-        if (f.v === 'F' && f.fq) { const [kid, yid] = f.fq.split('|'); const k = all.find((x) => x.id === kid), y = k.weeks[sheet.wk].find((x) => x.id === yid); y.c[d] = { l: rowOwner(y), t: r.t, for: l, ...(kid !== c.id ? { to: c.id } : {}) }; }
+        if (f.v === 'F' && f.fq) { const [kid, yid] = f.fq.split('|'); const k = all.find((x) => x.id === kid), y = k.weeks[wkOf(k)].find((x) => x.id === yid); y.c[d] = { l: rowOwner(y), t: r.t, for: l, ...(kid !== c.id ? { to: c.id } : {}) }; }
         setCronos(all); toast('Guardado'); close();
       }}>Confirmar</button>;
       }
@@ -592,7 +596,9 @@ function Sheet(props) {
       body = <Opts list={cronos.filter((k) => k.id !== c.id).map((k) => k.name)} value={f.to} onChange={(v) => set({ to: v })} />;
       foot = <button className="btn primary" disabled={!f.to} onClick={() => {
         const T = clone(cronos.find((k) => k.name === f.to)), cc = clone(c);
-        [1, 2].forEach((w) => { const moving = (cc.weeks[w] || []).filter(sameRow); cc.weeks[w] = (cc.weeks[w] || []).filter((y) => !sameRow(y)); T.weeks[w] = [...(T.weeks[w] || []), ...moving]; });
+        // Si el otro cronograma tiene la Semana 1 corrida una semana, la Semana 1 de acá es su Semana 2.
+        const flip = cronWeek(state, T, cronStart(state, c)) === 2;
+        [1, 2].forEach((w) => { const tw = flip ? 3 - w : w; const moving = (cc.weeks[w] || []).filter(sameRow); cc.weeks[w] = (cc.weeks[w] || []).filter((y) => !sameRow(y)); T.weeks[tw] = [...(T.weeks[tw] || []), ...moving]; });
         setCronos(cronos.map((k) => (k.id === cc.id ? cc : k.id === T.id ? T : k))); toast(`Pasó a ${T.name}`); close();
       }}>Mover</button>;
     } else if (sheet.kind === 'epat') {
@@ -648,6 +654,7 @@ function Sheet(props) {
       } else { const rows = [blank('6 a 14'), blank('14 a 22'), blank('22 a 6'), blank(null, 'franquero')]; weeks = { 1: rows, 2: clone(rows) }; }
       const id = newId();
       saveCrono({ id, name: f.name.trim(), est: '', cat: (f.cat ?? catF ?? '').trim(), weeks });
+      setCi(id);
       toast(`Cronograma «${f.name.trim()}» creado`); close();
     }}>Crear cronograma</button>;
   } else if (sheet.kind === 'crenombrar') {
