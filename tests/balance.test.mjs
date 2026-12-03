@@ -1,7 +1,7 @@
 // Diferencia por turnos completos, horas no cumplidas, horas extra y etiquetas de coberturas/cambios en Fichadas.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeReport, diffParts } from '../src/lib/report.js';
+import { computeReport, breakdown } from '../src/lib/report.js';
 import { toTs } from '../src/lib/time.js';
 
 const at = (d, h, mi = 0) => ({ e: 'A', t: toTs(2026, 12, d, h, mi), f: 'f' });
@@ -53,7 +53,15 @@ test('diferencia: faltas sin aviso y turnos sin fichada completa restan; tardanz
   // 02/12 entró 06:14 y salió 14:14: 14 min no cumplidos y 14 min extra (no se compensan)
   assert.equal(ana.noCumplidas, 14);
   assert.equal(ana.horasExtra, 14 + 10);
-  assert.deepEqual(diffParts(ana), ['−1 falta sin aviso', '−1 sin fichada completa']);
+  // Le tocaban 4 turnos propios (el 01/12 faltó con aviso): 2 completos, 1 falta sin aviso, 1 sin fichada completa.
+  const bd = Object.fromEntries(breakdown(ana).dif.map((r) => [r.label, r.value]));
+  assert.equal(bd['Turnos que le tocaban'], '4');
+  assert.equal(bd['Turnos completos'], '2');
+  assert.equal(bd['Faltas sin aviso'], '1');
+  assert.equal(bd['Sin fichada completa (no cuentan)'], '1');
+  assert.equal(ana.dTarde, 1);
+  assert.equal(ana.dExt, 1);
+  assert.equal(ana.dTemp, 1);
 });
 
 test('coberturas: a pagar y franco trabajado suman a la diferencia; sin compensación no', () => {

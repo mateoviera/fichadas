@@ -103,6 +103,8 @@ export function computeReport(state, { from, to, estId = '', sector = '', q = ''
       const full = rows.filter((r) => r.inst && r.entry && r.exit);
       // En turno cortado, un día cuenta como turno completo aunque tenga dos tramos.
       summary.daysWorked = sch.split ? new Set(full.map((r) => r.date)).size : full.length;
+      summary.nTocan = Math.round(quota.days * 10) / 10;
+      summary.nCompletos = summary.daysWorked;
     }
     const shown = rows.filter((r) => rowMatches(r, status));
     if ((!rows.length && !summary.quota?.minutes) || (status !== 'todos' && !shown.length)) continue;
@@ -151,14 +153,18 @@ export function buildExportSheets(report, state) {
   const summary = [[
     'Legajo', 'Nombre', 'Sector', 'Horario', 'Turnos', 'Cumplimiento %', 'Llegadas tarde', 'Minutos tarde',
     'Salidas anticipadas', 'Minutos anticipados', 'Sin fichada completa', 'Faltas sin aviso', 'Fuera de horario', 'Horas trabajadas (en horario)', 'Horas esperadas',
-    'Diferencia (h)', 'Turnos de más a pagar', 'Francos a favor', 'Francos compensatorios', 'Horas no cumplidas (h)', 'Horas extra (h)', 'Llegadas tempranas (h)', 'Salidas extendidas (h)', 'Días esperados (rotativo)', 'Turnos completos (rotativo)',
+    'Turnos que le tocaban', 'Turnos completos', 'Turnos de más', 'Turnos de más a pagar', 'Francos a favor', 'Francos compensatorios', 'Diferencia (h)',
+    'Días con llegada tarde', 'Llegadas tarde (h)', 'Días con salida anticipada', 'Salidas anticipadas (h)', 'Horas no cumplidas (h)',
+    'Días con salida extendida', 'Salidas extendidas (h)', 'Días con llegada temprana', 'Llegadas tempranas (h)', 'Horas extra (h)',
   ]];
   const h = (m) => Math.round((m / 60) * 100) / 100;
   for (const { emp, sch, rows, summary: s } of report.list) {
     summary.push([
       Number(emp.legajo), emp.name, emp.sector, sch?.name || 'Sin horario', s.turnos, s.cumplimiento ?? '', s.tarde, s.tardeMin,
       s.anticipada, s.anticipadaMin, s.incompleto, s.ausente, s.fuera, h(s.worked), h(s.expected),
-      sch ? h(s.diferencia) : '', s.nPagar + s.nDoble + s.nFuera, s.nFranco, s.fc, sch ? h(s.noCumplidas) : '', h(s.horasExtra), h(s.temprano), h(s.extra), s.quota ? s.quota.days : '', s.quota ? s.daysWorked : '',
+      s.nTocan, s.nCompletos, s.nPagar + s.nFranco + s.nDoble + s.nFuera, s.nPagar + s.nDoble + s.nFuera, s.nFranco, s.fc, sch ? h(s.diferencia) : '',
+      s.dTarde, h(s.ncTarde), s.dAnt, h(s.ncAnt), sch ? h(s.noCumplidas) : '',
+      s.dExt, h(s.extra), s.dTemp, h(s.temprano), h(s.horasExtra),
     ]);
     for (const r of rows) {
       const obs = [...(r.tags || []).map((t) => tagText(t, state).text.replace(/^\S+ /, '')), rowObs(r)].filter(Boolean).join(' · ');
@@ -192,31 +198,50 @@ export function tagText(t, state) {
   }
 }
 
-/** Detalle de la diferencia: «+1 a pagar · −2 sin fichada completa…». */
-export function diffParts(s) {
-  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-  return [
-    s.nPagar > 0 && `+${n(s.nPagar, 'turno a pagar', 'turnos a pagar')}`,
-    s.nFranco > 0 && `+${n(s.nFranco, 'franco a favor', 'francos a favor')}`,
-    s.nDoble > 0 && `+${n(s.nDoble, 'turno doble', 'turnos dobles')}`,
-    s.nFuera > 0 && `+${n(s.nFuera, 'turno fuera de horario', 'turnos fuera de horario')}`,
-    s.quota && `${s.daysWorked} de ${Math.round(s.quota.days)} turnos`,
-    !s.quota && s.ausente > 0 && `−${n(s.ausente, 'falta sin aviso', 'faltas sin aviso')}`,
-    // En los rotativos ya están descontados en «X de Y turnos»: se aclara que no cuentan.
-    s.incompleto > 0 && (s.quota ? `${s.incompleto} sin fichada completa (no cuentan)` : `−${n(s.incompleto, 'sin fichada completa', 'sin fichada completa')}`),
-    s.fc > 0 && `−${n(s.fc, 'franco compensatorio', 'francos compensatorios')}`,
-    s.devAplicada > s.ncDev && `+${fmtDuration(s.devAplicada - s.ncDev)} h devueltas`,
-  ].filter(Boolean);
+/**
+ * Desglose de las cifras del resumen de una persona, para mostrar como tabla.
+ * Cada fila: { label, value, muted?, tot? }. Las filas secundarias en cero no se muestran.
+ */
+export function breakdown(s) {
+  const T = (n) => String(n).replace('.', ',');
+  const days = (n) => `${n} ${n === 1 ? 'día' : 'días'}`;
+  const hm = (m) => fmtDuration(m);
+  const deMas = s.nPagar + s.nFranco + s.nDoble + s.nFuera;
+  const deMasWhy = [s.nPagar && `${s.nPagar} a pagar`, s.nFranco && `${s.nFranco} franco a favor`, s.nDoble && `${s.nDoble} doble`, s.nFuera && `${s.nFuera} fuera de horario`].filter(Boolean).join(', ');
+  const devDif = s.devAplicada - s.ncDev;
+  const dif = [
+    { label: 'Turnos que le tocaban', value: T(s.nTocan) },
+    { label: 'Turnos completos', value: String(s.nCompletos) },
+    { label: `Turnos de más${deMasWhy ? ` (${deMasWhy})` : ' (dobles, coberturas)'}`, value: deMas ? `+${deMas}` : '0' },
+    { label: 'Faltas sin aviso', value: String(s.ausente || 0), hide: !!s.quota },
+    { label: 'Sin fichada completa (no cuentan)', value: String(s.incompleto), muted: true },
+    { label: 'Francos compensatorios (no cuentan)', value: String(s.fc), muted: true, hide: !s.fc },
+    { label: 'Coberturas sin compensación', value: String(s.nSin), muted: true, hide: !s.nSin },
+    { label: 'Devolución de horas aplicada', value: `+${hm(devDif)}`, hide: devDif <= 0 },
+    { label: `${s.nCompletos} + ${deMas} − ${T(s.nTocan)} turnos`, value: fmtSigned(s.diferencia), tot: true },
+  ];
+  const nc = [
+    { label: 'Llegadas tarde', value: `${days(s.dTarde)} · ${hm(s.ncTarde)}` },
+    { label: 'Salidas anticipadas', value: `${days(s.dAnt)} · ${hm(s.ncAnt)}` },
+    { label: 'Tarde sin fichada completa (no suman)', value: days(s.dTardeInc), muted: true, hide: !s.dTardeInc },
+    { label: 'Devolución de horas', value: `−${hm(s.ncDev)}`, hide: !s.ncDev },
+    { label: 'Total', value: hm(s.noCumplidas), tot: true },
+  ];
+  const ext = [
+    { label: 'Salidas extendidas', value: `${days(s.dExt)} · ${hm(s.extra)}` },
+    { label: 'Llegadas tempranas', value: `${days(s.dTemp)} · ${hm(s.temprano)}` },
+    { label: 'Cargadas en el cronograma', value: hm(s.extraDm), hide: !s.extraDm },
+    { label: 'Fuera de horario', value: hm(s.fueraExtra), hide: !s.fueraExtra },
+    { label: 'Turno doble → diferencia', value: `−${hm(s.extraShift)}`, muted: true, hide: !s.extraShift },
+    { label: 'Total', value: hm(s.horasExtra), tot: true },
+  ];
+  const trab = [
+    { label: 'Debía trabajar', value: hm(s.expected), hide: !s.expected },
+    { label: 'Cupo del mes', value: s.quota ? `${T(s.quota.days)} × ${hm(s.quota.shiftMin)} h` : '', muted: true, hide: !s.quota },
+  ];
+  const clean = (a) => a.filter((r) => !r.hide);
+  return { dif: clean(dif), nc: clean(nc), ext: clean(ext), trab: clean(trab) };
 }
 
-/** Detalle de las horas no cumplidas: «llegadas tarde 14′» (sin las partes en cero). */
-export function ncParts(s) {
-  const parts = [s.ncTarde > 0 && `llegadas tarde ${s.ncTarde}′`, s.ncAnt > 0 && `salidas anticipadas ${s.ncAnt}′`, s.ncDev > 0 && `−${fmtDuration(s.ncDev)} h devueltas`].filter(Boolean);
-  return parts.length ? parts : ['sin llegadas tarde ni salidas anticipadas'];
-}
-
-/** Detalle de las horas extra: «salidas extendidas 0:27 · llegadas tempranas 0:14» (sin las partes en cero). */
-export function extraParts(s) {
-  const parts = [s.extra > 0 && `salidas extendidas ${fmtDuration(s.extra)}`, s.temprano > 0 && `llegadas tempranas ${fmtDuration(s.temprano)}`, s.extraDm > 0 && `cargadas en el cronograma ${fmtDuration(s.extraDm)}`, s.fueraExtra > 0 && `fuera de horario ${fmtDuration(s.fueraExtra)}`, s.extraShift > 0 && `−${fmtDuration(s.extraShift)} pasan a la diferencia`].filter(Boolean);
-  return parts.length ? parts : ['sin horas extra'];
-}
+/** Desglose en una línea (planilla impresa): «Turnos que le tocaban 23 · Turnos completos 19 · …». */
+export const breakdownLine = (rows) => rows.filter((r) => !r.tot).map((r) => `${r.label}: ${r.value}`).join(' · ');

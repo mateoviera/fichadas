@@ -448,11 +448,16 @@ function sortTs(r) {
 }
 
 export function summarize(rows) {
-  const s = { turnos: 0, ok: 0, tarde: 0, tardeMin: 0, anticipada: 0, anticipadaMin: 0, incompleto: 0, ausente: 0, fuera: 0, worked: 0, sinFichada: 0, expected: 0, extra: 0, temprano: 0, evaluables: 0, ncTarde: 0, ncAnt: 0 };
+  const s = { turnos: 0, ok: 0, tarde: 0, tardeMin: 0, anticipada: 0, anticipadaMin: 0, incompleto: 0, ausente: 0, fuera: 0, worked: 0, sinFichada: 0, expected: 0, extra: 0, temprano: 0, evaluables: 0, ncTarde: 0, ncAnt: 0, nTocan: 0, nCompletos: 0, dTarde: 0, dAnt: 0, dTardeInc: 0, dExt: 0, dTemp: 0 };
   for (const k of BAL_KEYS) s[k] = 0;
   for (const r of rows) {
     // Las tardanzas de un turno sin fichada completa no suman: ese turno ya resta entero en la diferencia.
-    if (r.entry && r.exit) { s.ncTarde += r.lateMin; s.ncAnt += r.earlyMin; }
+    if (r.entry && r.exit) { s.ncTarde += r.lateMin; s.ncAnt += r.earlyMin; if (r.lateMin) s.dTarde++; if (r.earlyMin) s.dAnt++; }
+    else if (r.lateMin) s.dTardeInc++;
+    if (r.extraMin) s.dExt++;
+    if (r.earlyArrMin) s.dTemp++;
+    // Turnos propios que le tocaban (sin feriados ni licencias) y cuántos hizo completos.
+    if (r.expectedMin > 0) { s.nTocan++; if (r.entry && r.exit) s.nCompletos++; }
     const isAbsentExcused = !r.entry && !r.exit;
     if (!isAbsentExcused) s.turnos++;
     s.worked += r.workedMin;

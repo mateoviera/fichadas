@@ -1,6 +1,6 @@
 import { useMemo, useState, useEffect } from 'react';
 import { useStore, monthsInData, addManualPunch } from '../lib/store.js';
-import { computeReport, STATUS_FILTERS, buildExportSheets, fmtSigned, tagText, diffParts, ncParts, extraParts } from '../lib/report.js';
+import { computeReport, STATUS_FILTERS, buildExportSheets, fmtSigned, tagText, breakdown } from '../lib/report.js';
 import { fmtTime, fmtDateShort, fmtDuration, dateKey, keyToTs, hmToMin, DAY } from '../lib/time.js';
 import { buildXlsx } from '../lib/xlsx.js';
 import { download, toCSV } from '../lib/io.js';
@@ -183,6 +183,23 @@ export default function Reporte() {
   );
 }
 
+/** Una cifra del resumen de una persona con su desglose (filas en gris: informativas; la última, el total). */
+function Figure({ title, value, tone = '', rows }) {
+  return (
+    <div className="fig">
+      <span>{title}</span>
+      <b className={tone}>{value}</b>
+      {rows.length > 0 && (
+        <table className="fig-bd">
+          <tbody>
+            {rows.map((r, i) => <tr key={i} className={r.tot ? 'tot' : r.muted ? 'mut' : ''}><td>{r.label}</td><td>{r.value}</td></tr>)}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 function Stat({ label, value, tone = '', onClick, pressed, hint }) {
   const Tag = onClick ? 'button' : 'div';
   return (
@@ -195,6 +212,7 @@ function Stat({ label, value, tone = '', onClick, pressed, hint }) {
 
 function EmployeeBlock({ x, open, onToggle, onDetail, onPrint, state }) {
   const { emp, sch, rows, summary: s } = x;
+  const bd = breakdown(s);
   const issues = s.tarde + s.anticipada + s.incompleto + s.ausente;
   return (
     <section className="emp">
@@ -229,31 +247,11 @@ function EmployeeBlock({ x, open, onToggle, onDetail, onPrint, state }) {
               </ul>
             </div>
           )}
-          <div className="hours">
-            <div>
-              <span>Horas trabajadas</span>
-              <b>{fmtDuration(s.worked)} h</b>
-              <small>{s.expected > 0 ? `de ${fmtDuration(s.expected)} h que debía trabajar` : 'dentro de su horario, con entrada y salida fichadas'}{s.quota ? ` (${s.quota.days} días × ${fmtDuration(s.quota.shiftMin)} h)` : ''}</small>
-            </div>
-            {(s.expected > 0 || s.diferencia !== 0) && sch && (
-              <div>
-                <span>Diferencia</span>
-                <b className={s.diferencia < 0 ? 'bad-text' : s.diferencia > 0 ? 'ok-text' : ''}>{fmtSigned(s.diferencia)} h</b>
-                <small>{diffParts(s).join(' · ') || 'turnos completos: justo'}</small>
-              </div>
-            )}
-            {sch && (
-              <div>
-                <span>Horas no cumplidas</span>
-                <b className={s.noCumplidas > 0 ? 'warn-text' : ''}>{s.noCumplidas > 0 ? '−' : ''}{fmtDuration(s.noCumplidas)} h</b>
-                <small>{ncParts(s).join(' · ')}</small>
-              </div>
-            )}
-            <div>
-              <span>Horas extra</span>
-              <b className={s.horasExtra > 0 ? 'info-text' : ''}>{fmtDuration(s.horasExtra)} h</b>
-              <small>{extraParts(s).join(' · ')}</small>
-            </div>
+          <div className="hours hours-bd">
+            <Figure title="Horas trabajadas" value={`${fmtDuration(s.worked)} h`} rows={bd.trab} />
+            {sch && <Figure title="Diferencia" value={`${fmtSigned(s.diferencia)} h`} tone={s.diferencia < 0 ? 'bad-text' : s.diferencia > 0 ? 'ok-text' : ''} rows={bd.dif} />}
+            {sch && <Figure title="Horas no cumplidas" value={`${s.noCumplidas > 0 ? '−' : ''}${fmtDuration(s.noCumplidas)} h`} tone={s.noCumplidas > 0 ? 'warn-text' : ''} rows={bd.nc} />}
+            <Figure title="Horas extra" value={`${fmtDuration(s.horasExtra)} h`} tone={s.horasExtra > 0 ? 'info-text' : ''} rows={bd.ext} />
           </div>
           {s.devSobrante > 0 && <p className="emp-note">{fmtDuration(s.devSobrante)} h de devolución de horas no tenían nada que saldar en este período.</p>}
           <div className="table-wrap">

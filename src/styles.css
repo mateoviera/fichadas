@@ -346,6 +346,16 @@ table.people tr.clickable:hover td { background: var(--sunken); }
 .hours span { font-size: 12px; color: var(--muted); }
 .hours b { font-family: var(--font-mono); font-size: 17px; font-weight: 600; }
 .hours small { font-size: 11.5px; color: var(--muted); }
+/* Resumen de una persona con el desglose de cada cifra */
+.hours-bd { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); align-items: start; }
+.hours-bd .fig { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.hours-bd .fig > b { display: block; margin: 1px 0 6px; }
+.fig-bd { width: 100%; border-collapse: collapse; }
+.emp-body .fig-bd td, .fig-bd td { font-size: 12px; padding: 3px 0; border: 0; border-top: 1px dashed var(--line); background: none; vertical-align: top; }
+.emp-body .fig-bd td:first-child, .fig-bd td:first-child { padding-left: 0; }
+.emp-body .fig-bd td:last-child, .fig-bd td:last-child { text-align: right; font-family: var(--font-mono); white-space: nowrap; padding-left: 8px; }
+.emp-body .fig-bd tr.mut td { color: var(--muted); }
+.emp-body .fig-bd tr.tot td { border-top: 1px solid var(--ink); font-weight: 600; }
 .emp-note { margin: 0; padding: 8px 16px 8px 34px; font-size: 12.5px; color: var(--muted); border-bottom: 1px solid var(--line); }
 
 /* ---- Tipos de solicitud ---- */
@@ -467,7 +477,10 @@ table.people tr.clickable:hover td { background: var(--sunken); }
 .sheet-total { background: #fff; padding: 5px 7px; display: flex; flex-direction: column; border-right: 1px solid #bbb; border-bottom: 1px solid #bbb; }
 .sheet-total span { font-size: 9px; color: #555; }
 .sheet-total b { font: 600 13px var(--font-mono); }
-.sheet-total small { font-size: 8.5px; color: #555; }
+.sheet-bd { grid-template-columns: repeat(4, 1fr); }
+.sheet-bdt { width: 100%; border-collapse: collapse; margin-top: 3px; }
+.sheet-bdt td { font-size: 8.5px; color: #333; padding: 1px 0; border: 0; }
+.sheet-bdt td:last-child { text-align: right; font-family: var(--font-mono); white-space: nowrap; padding-left: 6px; }
 .sheet-note { font-size: 9px; color: #555; margin-top: 6px; }
 
 /* ---------------- Tareas y recordatorios ---------------- */
