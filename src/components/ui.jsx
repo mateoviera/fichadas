@@ -34,7 +34,8 @@ export function ConfirmButton({ children, confirmLabel = 'Confirmar', onConfirm,
 
 const ISSUE_TONE = { tarde: 'warn', anticipada: 'warn', sin_ingreso: 'bad', sin_egreso: 'bad', ausente: 'bad', fuera: 'neutral' };
 
-export function RowPills({ r }) {
+/** Etiquetas de un día de Fichadas. `tags`: coberturas, cambios y horas extra del cronograma ({ kind, text, title }). */
+export function RowPills({ r, tags = [] }) {
   const pills = r.issues.map((i) => (
     <span key={i} className={`pill ${ISSUE_TONE[i]}`}>
       {ISSUE_LABELS[i]}
@@ -48,6 +49,7 @@ export function RowPills({ r }) {
     pills.push(<span key={i} className={`pill ${i === 'sin_horario' ? 'neutral' : 'info'}`} title={text}>{text.length > 34 ? text.slice(0, 32) + '…' : text}</span>);
   }
   if (!r.issues.length && (r.entry || r.exit) && !r.info.includes('sin_horario')) pills.unshift(<span key="ok" className="pill ok">Cumplido</span>);
+  tags.forEach((t, i) => pills.push(<span key={`t${i}`} className={`pill ${t.kind}`} title={t.title}>{t.text}</span>));
   return <span className="row" style={{ gap: 4 }}>{pills}</span>;
 }
 

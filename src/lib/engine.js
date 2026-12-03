@@ -1,5 +1,8 @@
 import { MIN, DAY, dateKey, keyToTs, addDays, weekday, hmToMin, eachDay, fmtTime } from './time.js';
 
+export const FRANCO_COMP = 'Franco compensatorio';
+const FULL_SHIFT = 480; // a partir de cuántos minutos de más se cuenta como un turno completo
+
 export const DEFAULT_SETTINGS = {
   tolIn: 10, // minutos de tolerancia para el ingreso
   tolOut: 10, // minutos de tolerancia para el egreso
@@ -86,6 +89,8 @@ function instancesForDay(schedule, dk) {
       est: b.est || '',
       label: blockLabel(b),
       overnight: endOffset(b) > 0,
+      // Partes del turno que son «de más» (coberturas u horas extra cargadas en el cronograma): { min, cuenta }.
+      dm: b.dm || [],
     });
   });
   if (dayCache.size > 20000) dayCache.clear();
@@ -374,6 +379,40 @@ function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, out
   // Si falta una de las dos fichadas de un turno programado, las horas del turno
   // van a "sin fichada" (no se suman a las trabajadas).
   const missingMin = inst && !absent && (!entry || !exit) ? Math.round(inst.dur / MIN) : 0;
+
+  // Diferencia por turnos completos: el turno propio cuenta entero si tiene ingreso y egreso (las tardanzas
+  // van aparte a «horas no cumplidas»); las partes «de más» del cronograma se reparten según cómo se cuentan.
+  const durMin = inst ? Math.round(inst.dur / MIN) : 0;
+  const dm = (inst && inst.dm) || [];
+  const dmMin = Math.min(durMin, dm.reduce((a, x) => a + x.min, 0));
+  const ownMin = durMin - dmMin;
+  const complete = !!(entry && exit);
+  // El franco compensatorio no es falta, pero descuenta el turno que no se trabajó (devuelve un franco a favor).
+  const fc = !!(leave && leave.type === FRANCO_COMP);
+  const excused = absent && (holiday || (leave && !fc));
+  const bal = { credit: 0, pagar: 0, franco: 0, dev: 0, sinComp: 0, extraDm: 0, nPagar: 0, nFranco: 0, nDev: 0, nSin: 0, extraShift: 0, nDoble: 0, fc: absent && fc && !holiday ? 1 : 0, fueraMin: 0, nFuera: 0, fueraExtra: 0 };
+  if (outside) {
+    // Trabajó fuera de su horario (ej. una cobertura sin cargar): cada 8 h son un turno de más; el resto, horas extra.
+    bal.nFuera = Math.floor(workedMin / FULL_SHIFT);
+    bal.fueraMin = bal.nFuera * FULL_SHIFT;
+    bal.fueraExtra = workedMin - bal.fueraMin;
+  } else if (!inst) bal.credit = workedMin;
+  else if (complete) {
+    bal.credit = ownMin;
+    for (const x of dm) {
+      const c = x.cuenta || 'Horas extra';
+      const n = x.n ?? 1; // un turno cortado de más viene en dos tramos: cuenta una vez
+      if (c === 'Sin compensación') { bal.sinComp += x.min; bal.nSin += n; }
+      else if (c === 'Devolución de horas') { bal.dev += x.min; bal.nDev += n; }
+      else if (!x.full) bal.extraDm += x.min; // parcial: no llega a un turno, va a horas extra
+      else if (c === 'Franco trabajado') { bal.franco += x.min; bal.nFranco += n; }
+      else { bal.pagar += x.min; bal.nPagar += n; }
+    }
+    // Un turno completo de más sin cargar (ej. se quedó 8 h después del egreso) va a la diferencia.
+    const shift = ownMin || durMin;
+    const loose = extraMin + earlyArrMin;
+    if (shift >= FULL_SHIFT && loose >= shift) { bal.nDoble = Math.floor(loose / shift); bal.extraShift = bal.nDoble * shift; }
+  }
   return {
     key: inst ? inst.key : `x${(entry || exit).t}`,
     date,
@@ -390,7 +429,8 @@ function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, out
     earlyArrMin,
     workedMin,
     missingMin,
-    expectedMin: inst && !(absent && (holiday || leave)) ? Math.round(inst.dur / MIN) : 0,
+    expectedMin: inst && !excused ? ownMin : 0,
+    bal,
     holidayName: holiday || '',
     leaveType: leave ? leave.type : '',
     nextDayExit: !!(exit && dateKey(exit.t) !== date),
@@ -408,8 +448,11 @@ function sortTs(r) {
 }
 
 export function summarize(rows) {
-  const s = { turnos: 0, ok: 0, tarde: 0, tardeMin: 0, anticipada: 0, anticipadaMin: 0, incompleto: 0, ausente: 0, fuera: 0, worked: 0, sinFichada: 0, expected: 0, extra: 0, temprano: 0, evaluables: 0 };
+  const s = { turnos: 0, ok: 0, tarde: 0, tardeMin: 0, anticipada: 0, anticipadaMin: 0, incompleto: 0, ausente: 0, fuera: 0, worked: 0, sinFichada: 0, expected: 0, extra: 0, temprano: 0, evaluables: 0, ncTarde: 0, ncAnt: 0 };
+  for (const k of BAL_KEYS) s[k] = 0;
   for (const r of rows) {
+    // Las tardanzas de un turno sin fichada completa no suman: ese turno ya resta entero en la diferencia.
+    if (r.entry && r.exit) { s.ncTarde += r.lateMin; s.ncAnt += r.earlyMin; }
     const isAbsentExcused = !r.entry && !r.exit;
     if (!isAbsentExcused) s.turnos++;
     s.worked += r.workedMin;
@@ -427,11 +470,36 @@ export function summarize(rows) {
       s.evaluables++;
       if (!r.issues.length) s.ok++;
     }
+    if (r.bal) for (const k of BAL_KEYS) s[k] += r.bal[k];
   }
-  // Saldo: horas trabajadas dentro del horario (con ambas fichadas) menos horas esperadas.
-  // Las llegadas tempranas y horas extra se informan aparte y no entran en el saldo.
-  s.saldo = s.worked - s.expected;
   s.cumplimiento = s.evaluables ? Math.round((s.ok / s.evaluables) * 100) : null;
+  return balance(s);
+}
+
+const BAL_KEYS = ['credit', 'pagar', 'franco', 'dev', 'sinComp', 'extraDm', 'nPagar', 'nFranco', 'nDev', 'nSin', 'extraShift', 'nDoble', 'fc', 'fueraMin', 'nFuera', 'fueraExtra'];
+
+/**
+ * Las tres cifras del resumen (se recalculan si cambia lo esperado, como en los rotativos):
+ * - diferencia: turnos completos. Suman los turnos de más (a pagar, franco trabajado, dobles, fuera de horario); restan las
+ *   faltas sin aviso, los turnos sin fichada completa y los francos compensatorios tomados.
+ * - noCumplidas: minutos de llegadas tarde + salidas anticipadas (fuera de la tolerancia).
+ * - horasExtra: llegadas tempranas + salidas extendidas + horas de más que no llegan a un turno (cargadas o fuera de horario).
+ * Lo hecho como «devolución de horas» salda primero las no cumplidas y después una diferencia negativa.
+ */
+export function balance(s) {
+  for (const k of [...BAL_KEYS, 'ncTarde', 'ncAnt']) s[k] ||= 0;
+  const nc = s.ncTarde + s.ncAnt;
+  const devNc = Math.min(s.dev, nc);
+  let d = s.credit - s.expected + s.pagar + s.franco + s.extraShift + s.fueraMin;
+  const devD = d < 0 ? Math.min(s.dev - devNc, -d) : 0;
+  d += devD;
+  s.ncDev = devNc;
+  s.devAplicada = devNc + devD;
+  s.devSobrante = s.dev - s.devAplicada;
+  s.noCumplidas = nc - devNc;
+  s.horasExtra = s.extra + s.temprano + s.extraDm - s.extraShift + s.fueraExtra;
+  s.diferencia = d;
+  s.saldo = d;
   return s;
 }
 

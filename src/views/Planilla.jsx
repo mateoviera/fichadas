@@ -1,7 +1,7 @@
-import { statusText, rowObs, fmtSigned } from '../lib/report.js';
+import { statusText, rowObs, fmtSigned, tagText, diffParts, ncParts, extraParts } from '../lib/report.js';
 import { fmtDate, fmtDateShort, fmtTime, fmtDuration } from '../lib/time.js';
 
-/** Planillas de asistencia para imprimir: una hoja por persona, con totales y firmas. Solo se ven al imprimir. */
+/** Planillas de asistencia para imprimir: una hoja por persona, con totales. Solo se ven al imprimir. */
 export default function Planilla({ items, state, from, to, estId }) {
   const generated = new Date().toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
   const estName = estId ? state.establishments[estId]?.name : '';
@@ -46,7 +46,7 @@ export default function Planilla({ items, state, from, to, estId }) {
                   <td className="num right bad-text">{r.missingMin ? fmtDuration(r.missingMin) : ''}</td>
                   <td>{placeOf(r, state)}</td>
                   <td className={r.issues.length ? 'bad-text' : ''}>{statusText(r) || (r.info.includes('feriado') ? 'Feriado' : r.info.includes('licencia') ? r.leaveType : '')}</td>
-                  <td className="small">{rowObs(r)}</td>
+                  <td className="small">{[...(r.tags || []).map((t) => tagText(t, state).text.replace(/^\S+ /, '')), rowObs(r)].filter(Boolean).join(' · ')}</td>
                 </tr>
               ))}
             </tbody>
@@ -54,22 +54,16 @@ export default function Planilla({ items, state, from, to, estId }) {
 
           <div className="sheet-totals">
             <Total label="Horas trabajadas" value={fmtDuration(s.worked)} />
-            <Total label="Horas sin fichada" value={fmtDuration(s.sinFichada)} bad={s.sinFichada > 0} />
-            {s.expected > 0 && <Total label="Horas esperadas" value={fmtDuration(s.expected)} />}
-            {s.expected > 0 && <Total label="Saldo" value={fmtSigned(s.saldo)} bad={s.saldo < 0} />}
-            <Total label="Llegadas tempranas" value={fmtDuration(s.temprano)} />
-            <Total label="Horas extra" value={fmtDuration(s.extra)} />
-            <Total label="Llegadas tarde" value={`${s.tarde}${s.tardeMin ? ` (${s.tardeMin} min)` : ''}`} bad={s.tarde > 0} />
-            <Total label="Salidas anticipadas" value={`${s.anticipada}${s.anticipadaMin ? ` (${s.anticipadaMin} min)` : ''}`} bad={s.anticipada > 0} />
-            <Total label="Incompletos" value={s.incompleto} bad={s.incompleto > 0} />
-            {s.quota ? <Total label="Días esperados / turnos completos" value={`${s.quota.days} / ${s.daysWorked}`} bad={s.daysWorked < s.quota.days} /> : <Total label="Ausencias" value={s.ausente} bad={s.ausente > 0} />}
+            {s.expected > 0 && <Total label="Horas que debía trabajar" value={fmtDuration(s.expected)} />}
+            {sch && <Total label="Diferencia" value={fmtSigned(s.diferencia)} bad={s.diferencia < 0} detail={diffParts(s).join(' · ')} />}
+            {sch && <Total label="Horas no cumplidas" value={fmtDuration(s.noCumplidas)} bad={s.noCumplidas > 0} detail={ncParts(s).join(' · ')} />}
+            <Total label="Horas extra" value={fmtDuration(s.horasExtra)} detail={extraParts(s).join(' · ')} />
+            <Total label="Llegadas tarde" value={s.tarde} bad={s.tarde > 0} />
+            <Total label="Salidas anticipadas" value={s.anticipada} bad={s.anticipada > 0} />
+            <Total label="Sin fichada completa" value={s.incompleto} bad={s.incompleto > 0} />
+            <Total label="Faltas sin aviso" value={s.ausente} bad={s.ausente > 0} />
           </div>
-          <p className="sheet-note">(M) fichada cargada a mano · (+1) egreso al día siguiente · Las horas trabajadas son las del horario; las llegadas tempranas y horas extra se muestran aparte. Las horas sin fichada no se suman a las trabajadas.</p>
-
-          <div className="sheet-signs">
-            <div><span />Firma del empleado</div>
-            <div><span />Firma y aclaración del responsable</div>
-          </div>
+          <p className="sheet-note">(M) fichada cargada a mano · (+1) egreso al día siguiente · Diferencia: turnos completos de más menos faltas sin aviso, turnos sin fichada completa y francos compensatorios. Horas no cumplidas: llegadas tarde y salidas anticipadas. Horas extra: llegadas tempranas y salidas extendidas.</p>
         </article>
       ))}
     </div>
@@ -85,11 +79,12 @@ function placeOf(r, state) {
   return a || b || name(r.est);
 }
 
-function Total({ label, value, bad }) {
+function Total({ label, value, bad, detail }) {
   return (
     <div className="sheet-total">
       <span>{label}</span>
       <b className={bad ? 'bad-text' : ''}>{value}</b>
+      {detail && <small>{detail}</small>}
     </div>
   );
 }

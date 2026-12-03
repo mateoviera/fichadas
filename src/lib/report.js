@@ -1,8 +1,10 @@
-import { analyzeEmployee, summarize, rotativoQuota, ISSUE_LABELS, INFO_LABELS } from './engine.js';
+import { analyzeEmployee, summarize, balance, rotativoQuota, ISSUE_LABELS, INFO_LABELS, FRANCO_COMP } from './engine.js';
 import { punchesByLegajo } from './store.js';
 import { isFullDay } from './personal.js';
 import { cronoSchedules, cronoLeaves } from './cronograma.js';
-import { DAY, keyToTs, dateKey, fmtTime, fmtDate, fmtDuration, WEEKDAYS_SHORT, weekday } from './time.js';
+import { DAY, keyToTs, dateKey, fmtTime, fmtDate, fmtDuration, WEEKDAYS_SHORT, weekday, eachDay } from './time.js';
+
+const eachDayIn = (a, b, from, to) => (a > to || b < from ? [] : eachDay(a < from ? from : a, b > to ? to : b));
 
 export const STATUS_FILTERS = [
   { id: 'todos', label: 'Todos' },
@@ -12,6 +14,7 @@ export const STATUS_FILTERS = [
   { id: 'incompleto', label: 'Incompletos' },
   { id: 'ausente', label: 'Ausencias' },
   { id: 'fuera', label: 'Fuera de horario' },
+  { id: 'cobertura', label: 'Coberturas y cambios' },
   { id: 'ok', label: 'Cumplidos' },
 ];
 
@@ -24,6 +27,7 @@ function rowMatches(r, status) {
     case 'incidencias': return r.issues.length > 0;
     case 'incompleto': return r.issues.includes('sin_ingreso') || r.issues.includes('sin_egreso');
     case 'ok': return r.issues.length === 0 && (r.entry || r.exit);
+    case 'cobertura': return r.tags.length > 0;
     default: return r.issues.includes(status);
   }
 }
@@ -71,6 +75,16 @@ export function computeReport(state, { from, to, estId = '', sector = '', q = ''
       isCovered: (dk, est) => (est ? [est] : [...ests]).some((e) => covered(e, dk)),
     });
     if (estId) rows = rows.filter((r) => !r.est || r.est === estId);
+    // Coberturas, cambios y horas extra del cronograma: se muestran en el turno de ese día.
+    const tags = cs?.tags || {};
+    const tagged = new Set();
+    for (const r of rows) {
+      r.tags = [];
+      if (!tags[r.date] || tagged.has(r.date) || !r.inst) continue;
+      r.tags = tags[r.date];
+      tagged.add(r.date);
+    }
+    for (const r of rows) if (!r.inst && tags[r.date] && !tagged.has(r.date)) { r.tags = tags[r.date]; tagged.add(r.date); }
     const summary = summarize(rows);
     if (sch?.type === 'rotativo') {
       // Rotativos: lo esperado es el cupo mensual (del 1 al anteúltimo menos 6 francos), no turno por turno.
@@ -79,11 +93,13 @@ export function computeReport(state, { from, to, estId = '', sector = '', q = ''
         from,
         to,
         isCovered: (dk) => [...ests].some((e) => covered(e, dk)),
-        isOff: (dk) => (emp.hireDate && dk < emp.hireDate) || (emp.exitDate && dk > emp.exitDate) || leaves.some((x) => dk >= x.from && dk <= (x.to || x.from)),
+        // El franco compensatorio no baja el cupo: el turno que no hizo resta en la diferencia.
+        isOff: (dk) => (emp.hireDate && dk < emp.hireDate) || (emp.exitDate && dk > emp.exitDate) || leaves.some((x) => x.type !== FRANCO_COMP && dk >= x.from && dk <= (x.to || x.from)),
       });
       summary.quota = quota;
       summary.expected = quota.minutes;
-      summary.saldo = summary.worked - quota.minutes;
+      summary.fc = leaves.filter((x) => x.type === FRANCO_COMP).reduce((a, x) => a + [...eachDayIn(x.from, x.to || x.from, from, to)].length, 0);
+      balance(summary);
       const full = rows.filter((r) => r.inst && r.entry && r.exit);
       // En turno cortado, un día cuenta como turno completo aunque tenga dos tramos.
       summary.daysWorked = sch.split ? new Set(full.map((r) => r.date)).size : full.length;
@@ -95,7 +111,8 @@ export function computeReport(state, { from, to, estId = '', sector = '', q = ''
   out.sort((a, b) => (a.emp.name || '~').localeCompare(b.emp.name || '~', 'es') || Number(a.emp.legajo) - Number(b.emp.legajo));
   const total = summarize(out.flatMap((x) => x.allRows));
   total.expected = out.reduce((a, x) => a + x.summary.expected, 0);
-  total.saldo = total.worked - total.expected;
+  for (const k of ['diferencia', 'noCumplidas', 'horasExtra']) total[k] = out.reduce((a, x) => a + x.summary[k], 0);
+  total.saldo = total.diferencia;
   return { list: out, total };
 }
 
@@ -133,16 +150,18 @@ export function buildExportSheets(report, state) {
   ]];
   const summary = [[
     'Legajo', 'Nombre', 'Sector', 'Horario', 'Turnos', 'Cumplimiento %', 'Llegadas tarde', 'Minutos tarde',
-    'Salidas anticipadas', 'Minutos anticipados', 'Incompletos', 'Ausencias', 'Fuera de horario', 'Horas trabajadas (en horario)', 'Horas sin fichada', 'Horas esperadas', 'Saldo (h)', 'Llegadas tempranas (h)', 'Horas extra', 'Días esperados (rotativo)', 'Turnos completos (rotativo)',
+    'Salidas anticipadas', 'Minutos anticipados', 'Sin fichada completa', 'Faltas sin aviso', 'Fuera de horario', 'Horas trabajadas (en horario)', 'Horas esperadas',
+    'Diferencia (h)', 'Turnos de más a pagar', 'Francos a favor', 'Francos compensatorios', 'Horas no cumplidas (h)', 'Horas extra (h)', 'Llegadas tempranas (h)', 'Salidas extendidas (h)', 'Días esperados (rotativo)', 'Turnos completos (rotativo)',
   ]];
   const h = (m) => Math.round((m / 60) * 100) / 100;
   for (const { emp, sch, rows, summary: s } of report.list) {
     summary.push([
       Number(emp.legajo), emp.name, emp.sector, sch?.name || 'Sin horario', s.turnos, s.cumplimiento ?? '', s.tarde, s.tardeMin,
-      s.anticipada, s.anticipadaMin, s.incompleto, s.ausente, s.fuera, h(s.worked), h(s.sinFichada), h(s.expected), s.expected ? h(s.saldo) : '', h(s.temprano), h(s.extra), s.quota ? s.quota.days : '', s.quota ? s.daysWorked : '',
+      s.anticipada, s.anticipadaMin, s.incompleto, s.ausente, s.fuera, h(s.worked), h(s.expected),
+      sch ? h(s.diferencia) : '', s.nPagar + s.nDoble + s.nFuera, s.nFranco, s.fc, sch ? h(s.noCumplidas) : '', h(s.horasExtra), h(s.temprano), h(s.extra), s.quota ? s.quota.days : '', s.quota ? s.daysWorked : '',
     ]);
     for (const r of rows) {
-      const obs = rowObs(r);
+      const obs = [...(r.tags || []).map((t) => tagText(t, state).text.replace(/^\S+ /, '')), rowObs(r)].filter(Boolean).join(' · ');
       detail.push([
         Number(emp.legajo), emp.name, emp.sector, sch?.name || 'Sin horario', estName(r.est), fmtDate(r.date), WEEKDAYS_SHORT[weekday(r.date)],
         r.inst ? r.inst.label : '', r.entry ? fmtTime(r.entry.t) : '', r.exit ? fmtTime(r.exit.t) : '',
@@ -152,4 +171,49 @@ export function buildExportSheets(report, state) {
     }
   }
   return [{ name: 'Resumen', rows: summary }, { name: 'Detalle', rows: detail }];
+}
+
+/** Nombre corto para las etiquetas: el apellido si el nombre viene como «Apellido, Nombre». */
+const shortName = (state, l) => { const n = state.employees[l]?.name || `Leg. ${l}`; return n.includes(',') ? n.split(',')[0].trim() : n; };
+
+/**
+ * Texto de una etiqueta de cobertura / cambio / horas extra del cronograma.
+ * Devuelve { kind: 'cov'|'swap', text, title }.
+ */
+export function tagText(t, state) {
+  const est = state.establishments[t.est]?.name || '';
+  const where = [est, t.t ? `turno ${t.t} h` : ''].filter(Boolean).join(' · ');
+  const full = (l) => state.employees[l]?.name || `Leg. ${l}`;
+  switch (t.type) {
+    case 'cubrio': return { kind: 'cov', text: `🔁 Cubrió a ${shortName(state, t.forL)}${t.cuenta ? ` · ${t.cuenta}` : ''}`, title: `Cubrió a ${full(t.forL)}${t.motivo ? ` (${t.motivo.toLowerCase()})` : ''}${where ? ` · ${where}` : ''}${t.cuenta ? ` · se cuenta como ${t.cuenta.toLowerCase()}` : ' · era su día de franquero'}` };
+    case 'cubierto': return { kind: 'cov', text: `🔁 Cubierto por ${shortName(state, t.by)}`, title: `Lo cubrió ${full(t.by)}${t.motivo ? ` (${t.motivo.toLowerCase()})` : ''}${where ? ` · ${where}` : ''}` };
+    case 'cambio': return { kind: 'swap', text: `⇄ Cambió turno con ${shortName(state, t.with)}`, title: `Cambio de turno con ${full(t.with)}${where ? ` · ${where}` : ''}` };
+    default: return { kind: 'cov', text: `⏱ +${t.h} h extra · ${t.cuenta}`, title: `${t.h} h extra cargadas en el cronograma${est ? ` · ${est}` : ''} · se cuentan como ${t.cuenta.toLowerCase()}` };
+  }
+}
+
+/** Detalle de la diferencia: «+1 a pagar · −2 sin fichada completa…». */
+export function diffParts(s) {
+  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  return [
+    s.nPagar > 0 && `+${n(s.nPagar, 'turno a pagar', 'turnos a pagar')}`,
+    s.nFranco > 0 && `+${n(s.nFranco, 'franco a favor', 'francos a favor')}`,
+    s.nDoble > 0 && `+${n(s.nDoble, 'turno doble', 'turnos dobles')}`,
+    s.nFuera > 0 && `+${n(s.nFuera, 'turno fuera de horario', 'turnos fuera de horario')}`,
+    s.quota && `${s.daysWorked} de ${Math.round(s.quota.days)} turnos`,
+    !s.quota && s.ausente > 0 && `−${n(s.ausente, 'falta sin aviso', 'faltas sin aviso')}`,
+    s.incompleto > 0 && `−${n(s.incompleto, 'sin fichada completa', 'sin fichada completa')}`,
+    s.fc > 0 && `−${n(s.fc, 'franco compensatorio', 'francos compensatorios')}`,
+    s.devAplicada > s.ncDev && `+${fmtDuration(s.devAplicada - s.ncDev)} h devueltas`,
+  ].filter(Boolean);
+}
+
+/** Detalle de las horas no cumplidas: «tarde 14′ · anticipada 0′». */
+export function ncParts(s) {
+  return [`tarde ${s.ncTarde}′`, `anticipada ${s.ncAnt}′`, s.ncDev > 0 && `−${fmtDuration(s.ncDev)} h devueltas`].filter(Boolean);
+}
+
+/** Detalle de las horas extra: «salidas 0:27 · tempranas 0:14». */
+export function extraParts(s) {
+  return [`salidas ${fmtDuration(s.extra)}`, `tempranas ${fmtDuration(s.temprano)}`, s.extraDm > 0 && `cargadas ${fmtDuration(s.extraDm)}`, s.fueraExtra > 0 && `fuera de horario ${fmtDuration(s.fueraExtra)}`, s.extraShift > 0 && `−${fmtDuration(s.extraShift)} pasan a la diferencia`].filter(Boolean);
 }

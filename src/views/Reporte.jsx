@@ -1,6 +1,6 @@
 import { useMemo, useState, useEffect } from 'react';
 import { useStore, monthsInData, addManualPunch } from '../lib/store.js';
-import { computeReport, STATUS_FILTERS, buildExportSheets, fmtSigned } from '../lib/report.js';
+import { computeReport, STATUS_FILTERS, buildExportSheets, fmtSigned, tagText, diffParts, ncParts, extraParts } from '../lib/report.js';
 import { fmtTime, fmtDateShort, fmtDuration, dateKey, keyToTs, hmToMin, DAY } from '../lib/time.js';
 import { buildXlsx } from '../lib/xlsx.js';
 import { download, toCSV } from '../lib/io.js';
@@ -101,7 +101,7 @@ export default function Reporte() {
           <button className="btn" onClick={exportXlsx} disabled={!report.list.length}>Excel</button>
           {/* <button className="btn" onClick={exportCsv} disabled={!report.list.length}>CSV</button> */}
           <button className="btn" onClick={printPdf} disabled={!report.list.length} title="Listado de todas las personas filtradas">Imprimir listado</button>
-          <button className="btn" onClick={() => setSheets(report.list)} disabled={!report.list.length} title="Una hoja por persona, con totales y firmas">Planillas por persona</button>
+          <button className="btn" onClick={() => setSheets(report.list)} disabled={!report.list.length} title="Una hoja por persona, con totales">Planillas por persona</button>
         </div>
       </div>
 
@@ -151,6 +151,8 @@ export default function Reporte() {
               <li><b>Llegada tarde / salida antes de hora</b>: más de {state.settings.tolIn ?? 10} minutos de diferencia con el horario (se cambia en Configuración → Ajustes).</li>
               <li><b>Falta entrada o salida</b>: fichó solo una de las dos. Esas horas no se pueden contar hasta que se complete (botón «+ Salida» / «+ Ingreso»).</li>
               <li><b>Ausencia</b>: no fichó en un día que le tocaba, sin feriado ni solicitud aprobada. En horarios rotativos no hay ausencias: se comparan las horas del mes.</li>
+              <li>En cada persona: <b>Diferencia</b> = turnos completos de más (coberturas a pagar o franco trabajado) menos faltas sin aviso, turnos sin fichada completa y francos compensatorios. <b>Horas no cumplidas</b> = llegadas tarde + salidas anticipadas. <b>Horas extra</b> = llegadas tempranas + salidas extendidas.</li>
+              <li>Las etiquetas violetas muestran coberturas («Cubrió a…», «Cubierto por…») y las verdes, cambios de turno, según el cronograma.</li>
               <li>Tocá un número para ver solo esos casos. Abrí una persona para ver sus horas y el detalle día por día.</li>
             </ul>
           </Help>
@@ -231,53 +233,29 @@ function EmployeeBlock({ x, open, onToggle, onDetail, onPrint, state }) {
             <div>
               <span>Horas trabajadas</span>
               <b>{fmtDuration(s.worked)} h</b>
-              <small>dentro de su horario, con entrada y salida fichadas</small>
+              <small>{s.expected > 0 ? `de ${fmtDuration(s.expected)} h que debía trabajar` : 'dentro de su horario, con entrada y salida fichadas'}{s.quota ? ` (${s.quota.days} días × ${fmtDuration(s.quota.shiftMin)} h)` : ''}</small>
             </div>
-            {s.expected > 0 && (
-              <div>
-                <span>Horas que debía trabajar</span>
-                <b>{fmtDuration(s.expected)} h</b>
-                <small>{s.quota ? `${s.quota.days} días × turno de ${fmtDuration(s.quota.shiftMin)} h (mes del 1 al anteúltimo, menos 6 francos)` : 'según su horario, sin feriados ni licencias'}</small>
-              </div>
-            )}
-            {s.expected > 0 && (
+            {(s.expected > 0 || s.diferencia !== 0) && sch && (
               <div>
                 <span>Diferencia</span>
-                <b className={s.saldo < 0 ? 'bad-text' : 'ok-text'}>{fmtSigned(s.saldo)} h</b>
-                <small>{s.saldo < 0 ? 'le faltan horas' : s.saldo > 0 ? 'trabajó de más' : 'justo'}</small>
+                <b className={s.diferencia < 0 ? 'bad-text' : s.diferencia > 0 ? 'ok-text' : ''}>{fmtSigned(s.diferencia)} h</b>
+                <small>{diffParts(s).join(' · ') || 'turnos completos: justo'}</small>
               </div>
             )}
-            {s.temprano > 0 && (
+            {sch && (
               <div>
-                <span>Llegadas tempranas</span>
-                <b>{fmtDuration(s.temprano)} h</b>
-                <small>antes del horario de ingreso</small>
+                <span>Horas no cumplidas</span>
+                <b className={s.noCumplidas > 0 ? 'warn-text' : ''}>{s.noCumplidas > 0 ? '−' : ''}{fmtDuration(s.noCumplidas)} h</b>
+                <small>{ncParts(s).join(' · ')}</small>
               </div>
             )}
-            {s.extra > 0 && (
-              <div>
-                <span>Horas extra</span>
-                <b>{fmtDuration(s.extra)} h</b>
-                <small>después del horario de egreso</small>
-              </div>
-            )}
-            {s.quota && (
-              <div>
-                <span>Turnos completos</span>
-                <b>{s.daysWorked} de {Math.round(s.quota.days)}</b>
-                <small>días esperados en el período</small>
-              </div>
-            )}
+            <div>
+              <span>Horas extra</span>
+              <b className={s.horasExtra > 0 ? 'info-text' : ''}>{fmtDuration(s.horasExtra)} h</b>
+              <small>{extraParts(s).join(' · ')}</small>
+            </div>
           </div>
-          {(s.sinFichada > 0 || s.tardeMin > 0 || s.anticipadaMin > 0) && (
-            <p className="emp-note">
-              {[
-                s.sinFichada > 0 && `${fmtDuration(s.sinFichada)} h no se cuentan porque falta la entrada o la salida`,
-                s.tardeMin > 0 && `${s.tardeMin} min de tardanza en total`,
-                s.anticipadaMin > 0 && `${s.anticipadaMin} min de salidas antes de hora`,
-              ].filter(Boolean).join(' · ')}
-            </p>
-          )}
+          {s.devSobrante > 0 && <p className="emp-note">{fmtDuration(s.devSobrante)} h de devolución de horas no tenían nada que saldar en este período.</p>}
           <div className="table-wrap">
             <table>
               <thead>
@@ -305,7 +283,7 @@ function EmployeeBlock({ x, open, onToggle, onDetail, onPrint, state }) {
                     <td className="num right nowrap">{r.workedMin ? fmtDuration(r.workedMin) : ''}</td>
                     <td>
                       <span className="row" style={{ gap: 6 }}>
-                        <RowPills r={r} />
+                        <RowPills r={r} tags={(r.tags || []).map((t) => tagText(t, state))} />
                         <CompleteMissing r={r} legajo={emp.legajo} />
                       </span>
                     </td>

@@ -188,6 +188,9 @@ td.nowrap, th.nowrap { white-space: nowrap; }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }
 .pill.info { background: var(--info-soft); color: var(--info); }
 .pill.neutral { background: var(--sunken); color: var(--muted); }
+/* Coberturas y horas extra del cronograma (violeta) y cambios de turno (verde agua) en Fichadas */
+.pill.cov { background: color-mix(in srgb, #7c3aed 14%, var(--surface)); color: #7c3aed; }
+.pill.swap { background: color-mix(in srgb, #0d9488 14%, var(--surface)); color: #0d9488; }
 .delta { font-family: var(--font-mono); font-size: 11.5px; margin-left: 4px; }
 .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
 .login { width: min(380px, 100%); }
@@ -199,6 +202,8 @@ td.nowrap, th.nowrap { white-space: nowrap; }
 .sync-error { max-width: 1180px; margin: 12px auto 0; margin-inline: max(16px, calc((100% - 1180px) / 2)); }
 .bad-text { color: var(--bad); font-weight: 600; }
 .ok-text { color: var(--ok); font-weight: 600; }
+.warn-text { color: var(--warn); font-weight: 600; }
+.info-text { color: var(--info); font-weight: 600; }
 .add-punch { height: 22px; padding: 0 7px; font-size: 12px; color: var(--accent); border: 1px dashed var(--accent); }
 .emp-totals { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 8px 16px 8px 34px; font-size: 12.5px; color: var(--muted); border-bottom: 1px solid var(--line); background: var(--sunken); }
 .emp-totals b { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ink); margin-left: 4px; }
@@ -462,10 +467,8 @@ table.people tr.clickable:hover td { background: var(--sunken); }
 .sheet-total { background: #fff; padding: 5px 7px; display: flex; flex-direction: column; border-right: 1px solid #bbb; border-bottom: 1px solid #bbb; }
 .sheet-total span { font-size: 9px; color: #555; }
 .sheet-total b { font: 600 13px var(--font-mono); }
+.sheet-total small { font-size: 8.5px; color: #555; }
 .sheet-note { font-size: 9px; color: #555; margin-top: 6px; }
-.sheet-signs { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-top: 56px; break-inside: avoid; }
-.sheet-signs div { text-align: center; font-size: 10px; color: #333; }
-.sheet-signs span { display: block; border-top: 1px solid #000; margin-bottom: 4px; }
 
 /* ---------------- Tareas y recordatorios ---------------- */
 .count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--sunken); color: var(--muted); vertical-align: 1px; }
@@ -922,3 +925,6 @@ kbd { font: 500 10.5px var(--font-mono); padding: 2px 5px; border-radius: 5px; b
 .ed.big small { font-size: 10.5px; font-weight: 500; opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .ed.efr.nocover { box-shadow: inset 0 0 0 1.5px var(--bad); }
 .cr-person.green[aria-pressed='false'] small { color: var(--ok); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .pill.cov { color: #c4b5fd; } :root:not([data-theme='light']) .pill.swap { color: #5eead4; } }
+:root[data-theme='dark'] .pill.cov { color: #c4b5fd; }
+:root[data-theme='dark'] .pill.swap { color: #5eead4; }

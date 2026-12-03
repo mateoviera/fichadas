@@ -191,38 +191,64 @@ export function weekHours(state, mon) {
 export function cronoSchedules(state, from, to) {
   const out = new Map();
   if (!from || !to || !(state.cronos || []).length) return out;
-  const add = (l, dk, blocks, est, name) => {
-    if (!l || !blocks.length) return;
-    if (!out.has(l)) out.set(l, { byDate: {}, crons: new Set() });
+  const toMin = (hm) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
+  const span = (b) => { const s = toMin(b.start); let e = toMin(b.end); if (e <= s) e += 1440; return e - s; };
+  const get = (l, name) => {
+    if (!out.has(l)) out.set(l, { byDate: {}, tags: {}, crons: new Set() });
     const o = out.get(l);
-    o.crons.add(name);
-    (o.byDate[dk] ||= []).push(...blocks.map((b) => ({ ...b, est: est || '' })));
+    if (name) o.crons.add(name);
+    return o;
   };
-  for (const c of state.cronos) for (const dk of eachDay(addDays(from, -1), to)) {
-    for (const x of cronDay(state, c, dk).items) {
+  // cuenta: si el turno es «de más» (cobertura u horas extra), cómo se cuenta; full: si es un turno completo.
+  const add = (l, dk, blocks, est, name, more) => {
+    if (!l || !blocks.length) return;
+    const o = get(l, name);
+    (o.byDate[dk] ||= []).push(...blocks.map((b, i) => ({ ...b, est: est || '', dm: more ? [{ min: span(b), cuenta: more.cuenta, full: more.full, n: i ? 0 : 1 }] : [] })));
+  };
+  const tag = (l, dk, t) => { if (l) (get(l).tags[dk] ||= []).push(t); };
+  for (const dk of eachDay(addDays(from, -1), to)) {
+    const days = state.cronos.map((c) => [c, cronDay(state, c, dk).items]);
+    // Franqueros libres ese día (sin turno asignado): si cubren a alguien, es su día de trabajo, no un turno de más.
+    const free = new Set(days.flatMap(([, items]) => items.filter((x) => x.worker && x.worker === x.l && !parseShift(x.t).length).map((x) => x.l)));
+    for (const [c, items] of days) for (const x of items) {
       const blocks = parseShift(x.t);
       if (!blocks.length) continue;
+      const est = c.est;
       // El titular conserva su turno aunque falte: Fichadas lo muestra como licencia o ausencia.
-      if (x.kind !== 'need') add(x.l, dk, blocks, c.est, c.name);
-      if (x.worker && x.worker !== x.l) add(x.worker, dk, blocks, c.est, c.name);
+      if (x.kind !== 'need') add(x.l, dk, blocks, est, c.name);
+      if (x.swap) tag(x.l, dk, { type: 'cambio', with: x.swap.a.l === x.l ? x.swap.b.l : x.swap.a.l, est, t: x.t });
+      if (x.worker && x.worker !== x.l) {
+        const regular = free.has(x.worker);
+        const cuenta = regular ? '' : x.cover?.cuenta || 'Horas extra';
+        add(x.worker, dk, blocks, est, c.name, regular ? null : { cuenta, full: true });
+        tag(x.worker, dk, { type: 'cubrio', forL: x.l, cuenta, motivo: x.absent, est, t: x.t });
+        if (x.kind !== 'need') tag(x.l, dk, { type: 'cubierto', by: x.worker, motivo: x.absent, est, t: x.t });
+      }
       for (const e of x.extras) {
         const last = blocks[blocks.length - 1];
         const endH = Number(last.end.slice(0, 2)), endM = last.end.slice(3);
-        add(e.who, dk, [{ start: last.end, end: `${String((endH + e.h) % 24).padStart(2, '0')}:${endM}` }], c.est, c.name);
+        const cuenta = e.cuenta || 'Horas extra';
+        add(e.who, dk, [{ start: last.end, end: `${String((endH + e.h) % 24).padStart(2, '0')}:${endM}` }], est, c.name, { cuenta, full: e.h * 60 >= 480 });
+        tag(e.who, dk, { type: 'extra', h: e.h, cuenta, est, t: x.t });
       }
     }
   }
   for (const o of out.values()) {
     for (const [dk, bs] of Object.entries(o.byDate)) {
-      const toMin = (hm) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
       const norm = bs.map((b) => { const s = toMin(b.start); let e = toMin(b.end); if (e <= s) e += 1440; return { ...b, s, e }; }).sort((a, b) => a.s - b.s);
       const merged = [];
       for (const b of norm) {
         const last = merged[merged.length - 1];
-        if (last && b.s <= last.e) { last.e = Math.max(last.e, b.e); continue; }
+        if (last && b.s <= last.e) {
+          // Turnos superpuestos (ej. figura dos veces el mismo): solo se suma la parte que no se pisa.
+          const extra = Math.max(0, b.e - last.e);
+          if (extra) last.dm = [...last.dm, ...b.dm.map((x) => ({ ...x, min: Math.min(x.min, extra) }))];
+          last.e = Math.max(last.e, b.e);
+          continue;
+        }
         merged.push({ ...b });
       }
-      o.byDate[dk] = merged.map((b) => ({ start: b.start, end: `${String(Math.floor((b.e % 1440) / 60)).padStart(2, '0')}:${String(b.e % 60).padStart(2, '0')}`, endDays: b.e > 1440 ? Math.floor(b.e / 1440) || 1 : 0, est: b.est }));
+      o.byDate[dk] = merged.map((b) => ({ start: b.start, end: `${String(Math.floor((b.e % 1440) / 60)).padStart(2, '0')}:${String(b.e % 60).padStart(2, '0')}`, endDays: b.e > 1440 ? Math.floor(b.e / 1440) || 1 : 0, est: b.est, dm: b.dm }));
     }
   }
   return out;
