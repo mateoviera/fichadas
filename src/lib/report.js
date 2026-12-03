@@ -202,18 +202,21 @@ export function diffParts(s) {
     s.nFuera > 0 && `+${n(s.nFuera, 'turno fuera de horario', 'turnos fuera de horario')}`,
     s.quota && `${s.daysWorked} de ${Math.round(s.quota.days)} turnos`,
     !s.quota && s.ausente > 0 && `−${n(s.ausente, 'falta sin aviso', 'faltas sin aviso')}`,
-    s.incompleto > 0 && `−${n(s.incompleto, 'sin fichada completa', 'sin fichada completa')}`,
+    // En los rotativos ya están descontados en «X de Y turnos»: se aclara que no cuentan.
+    s.incompleto > 0 && (s.quota ? `${s.incompleto} sin fichada completa (no cuentan)` : `−${n(s.incompleto, 'sin fichada completa', 'sin fichada completa')}`),
     s.fc > 0 && `−${n(s.fc, 'franco compensatorio', 'francos compensatorios')}`,
     s.devAplicada > s.ncDev && `+${fmtDuration(s.devAplicada - s.ncDev)} h devueltas`,
   ].filter(Boolean);
 }
 
-/** Detalle de las horas no cumplidas: «tarde 14′ · anticipada 0′». */
+/** Detalle de las horas no cumplidas: «llegadas tarde 14′» (sin las partes en cero). */
 export function ncParts(s) {
-  return [`tarde ${s.ncTarde}′`, `anticipada ${s.ncAnt}′`, s.ncDev > 0 && `−${fmtDuration(s.ncDev)} h devueltas`].filter(Boolean);
+  const parts = [s.ncTarde > 0 && `llegadas tarde ${s.ncTarde}′`, s.ncAnt > 0 && `salidas anticipadas ${s.ncAnt}′`, s.ncDev > 0 && `−${fmtDuration(s.ncDev)} h devueltas`].filter(Boolean);
+  return parts.length ? parts : ['sin llegadas tarde ni salidas anticipadas'];
 }
 
-/** Detalle de las horas extra: «salidas 0:27 · tempranas 0:14». */
+/** Detalle de las horas extra: «salidas extendidas 0:27 · llegadas tempranas 0:14» (sin las partes en cero). */
 export function extraParts(s) {
-  return [`salidas ${fmtDuration(s.extra)}`, `tempranas ${fmtDuration(s.temprano)}`, s.extraDm > 0 && `cargadas ${fmtDuration(s.extraDm)}`, s.fueraExtra > 0 && `fuera de horario ${fmtDuration(s.fueraExtra)}`, s.extraShift > 0 && `−${fmtDuration(s.extraShift)} pasan a la diferencia`].filter(Boolean);
+  const parts = [s.extra > 0 && `salidas extendidas ${fmtDuration(s.extra)}`, s.temprano > 0 && `llegadas tempranas ${fmtDuration(s.temprano)}`, s.extraDm > 0 && `cargadas en el cronograma ${fmtDuration(s.extraDm)}`, s.fueraExtra > 0 && `fuera de horario ${fmtDuration(s.fueraExtra)}`, s.extraShift > 0 && `−${fmtDuration(s.extraShift)} pasan a la diferencia`].filter(Boolean);
+  return parts.length ? parts : ['sin horas extra'];
 }
