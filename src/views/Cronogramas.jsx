@@ -6,7 +6,7 @@ import EmployeeDrawer from './EmployeeDrawer.jsx';
 import { todayKey, addDays } from '../lib/time.js';
 import {
   baseCoverage, SHIFTS, MOTIVOS, CUENTA, dow, mondayOf, weekNo, tLabel, cronDay, huecos, bajasEn, busyOn,
-  francosAll, franqueros, weekHours, tRank, cronStart, cronWeek, novLine, novDate, isFq, rowOwner, rowHours, placesOn,
+  francosAll, franqueros, weekHours, tRank, cronStart, cronWeek, novLine, novDate, isFq, rowOwner, rowHours, placesOn, recommendFor,
 } from '../lib/cronograma.js';
 
 /** Otras celdas donde esa persona figura el mismo día (doble carga). */
@@ -567,14 +567,10 @@ function Sheet(props) {
     const opt = (v, label, sub, cls = '') => <button key={label} className={`cr-person ${cls}`} aria-pressed={JSON.stringify(f.v) === JSON.stringify(v)} onClick={() => pick(v)}><span>{label}{sub && <small>{sub}</small>}</span></button>;
     if (!isFq(r)) {
       const need = cov.needs.find((n) => n.key === r.id);
-      // Franqueros que pueden cubrir este franco: los de este establecimiento y los de otros, si ese día trabajan.
-      const cands = [];
-      // Cada cronograma tiene su propia Semana 1: se busca la semana de cada uno en esa fecha.
+      // Franqueros que pueden cubrir este franco, los recomendados primero. Si no se elige a nadie, queda sin cubrir.
+      const cands = l ? recommendFor(state, c, sheet.date, { forL: l, t: r.t }).slice(0, 10) : [];
       const wkOf = (k) => (k.id === c.id ? sheet.wk : cronWeek(state, k, sheet.date));
-      for (const k of cronos) for (const y of k.weeks?.[wkOf(k)] || []) {
-        const z = y.c[d];
-        if (isFq(y) && z !== 'F' && rowOwner(y) && !(k.id === c.id && y.id === need?.by?.key)) cands.push({ k, y, z: z || {} });
-      }
+      const fqId = (x) => x.cron.id + '|' + x.row.id;
       if (!l) {
         body = <div className="stack"><p>Este turno ({tLabel(r.t)}) todavía no tiene una persona asignada. Primero elegí quién lo hace; después marcás sus francos.</p></div>;
         foot = <button className="btn primary" onClick={() => go('eperson')}>Asignar persona</button>;
@@ -584,11 +580,15 @@ function Sheet(props) {
           {clashBox}
           <p className="muted small">{tLabel(r.t)} · {c.name}</p>
           {opt('work', 'Trabaja', tLabel(r.t))}
-          {opt('F', 'Franco', need?.by ? `Lo cubre ${name(need.by.l)}` : 'Hoy nadie lo cubre')}
+          {opt('F', 'Franco', need?.by ? `Lo cubre ${name(need.by.l)}` : 'Queda sin cubrir si no elegís a nadie')}
           {opt(null, 'Sin turno ese día', 'No hay que cubrir nada')}
           {f.v === 'F' && <>
-            <div className="cr-lbl">¿Qué franquero lo cubre? (opcional)</div>
-            <div className="cr-people">{cands.map(({ k, y, z }) => <button key={k.id + y.id} className="cr-person" aria-pressed={f.fq === k.id + '|' + y.id} onClick={() => set({ fq: k.id + '|' + y.id })}><Avatar emp={{ legajo: rowOwner(y), name: name(rowOwner(y)) }} size={28} title="" /><span>{name(rowOwner(y))}<small>Franquero de {k.name}{wkOf(k) !== sheet.wk ? ` (su Semana ${wkOf(k)})` : ''}{z.for ? ` · ahora cubre a ${name(z.for)}` : ' · libre ese día'}</small></span></button>)}</div>
+            <div className="cr-lbl">¿Quién lo cubre? <span className="muted">· si no elegís a nadie, queda sin cubrir</span></div>
+            <div className="cr-people">
+              {need?.by && <button className="cr-person" aria-pressed={!f.fq} onClick={() => set({ fq: undefined })}><Avatar emp={{ legajo: need.by.l, name: name(need.by.l) }} size={28} title="" /><span>{name(need.by.l)}<small>Lo cubre ahora · dejarlo así</small></span></button>}
+              {cands.map((x, i) => <button key={fqId(x)} className={`cr-person ${i === 0 && x.score >= 7 ? 'rec' : ''}`} aria-pressed={f.fq === fqId(x)} onClick={() => set({ fq: fqId(x) })}><Avatar emp={{ legajo: x.l, name: name(x.l) }} size={28} title="" /><span>{name(x.l)}{i === 0 && x.score >= 7 && <em className="rec-tag">Recomendado</em>}<small>Franquero de {x.cron.name}{wkOf(x.cron) !== sheet.wk ? ` (su Semana ${wkOf(x.cron)})` : ''} · {x.for ? `ahora cubre a ${name(x.for)}` : x.why}</small></span></button>)}
+              <button className="cr-person" aria-pressed={f.fq === 'none' || (!need?.by && !f.fq)} onClick={() => set({ fq: 'none' })}><span className="avatar cr-empty" style={{ '--av': '28px' }}>?</span><span>Nadie<small>Queda sin cubrir</small></span></button>
+            </div>
           </>}
         </div>
       );
@@ -596,7 +596,15 @@ function Sheet(props) {
         const all = clone(cronos);
         const cc = all.find((k) => k.id === c.id), rr = cc.weeks[sheet.wk][sheet.ri];
         rr.c[d] = f.v === 'work' ? { l } : f.v === 'F' ? 'F' : null;
-        if (f.v === 'F' && f.fq) { const [kid, yid] = f.fq.split('|'); const k = all.find((x) => x.id === kid), y = k.weeks[wkOf(k)].find((x) => x.id === yid); y.c[d] = { l: rowOwner(y), t: r.t, for: l, ...(kid !== c.id ? { to: c.id } : {}) }; }
+        if (f.v === 'F' && f.fq) {
+          // Quien lo cubría deja de tener asignado este franco (sigue trabajando, a disposición).
+          if (need?.by) {
+            const [kid, yid] = need.by.key.includes('/') ? need.by.key.split('/') : [c.id, need.by.key];
+            const k = all.find((x) => x.id === kid), y = k && k.weeks[wkOf(k)]?.find((x) => x.id === yid), z = y?.c[d];
+            if (z && typeof z === 'object' && z.for === l) delete z.for;
+          }
+          if (f.fq !== 'none') { const [kid, yid] = f.fq.split('|'); const k = all.find((x) => x.id === kid), y = k.weeks[wkOf(k)].find((x) => x.id === yid), z = y.c[d]; y.c[d] = { l: (z && z.l) || rowOwner(y), t: r.t, for: l, ...(kid !== c.id ? { to: c.id } : {}) }; }
+        }
         setCronos(all); toast('Guardado'); close();
       }}>Confirmar</button>;
       }

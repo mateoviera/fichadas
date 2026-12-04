@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { weekNo, parseShift, cronDay, cronoSchedules, autoPlan } from '../src/lib/cronograma.js';
+import { weekNo, parseShift, cronDay, cronoSchedules, autoPlan, baseCoverage, recommendFor } from '../src/lib/cronograma.js';
 import { analyzeEmployee } from '../src/lib/engine.js';
 import { toTs } from '../src/lib/time.js';
 
@@ -16,7 +16,7 @@ const base = () => ({
       1: [
         { id: 'r1', k: 'fijo', t: '6 a 14', c: ['F', { l: '1' }, { l: '1' }, { l: '1' }, { l: '1' }, { l: '1' }, 'F'] },
         { id: 'r2', k: 'fijo', t: '22 a 6', c: [{ l: '4' }, { l: '4' }, { l: '4' }, { l: '4' }, { l: '4' }, { l: '4' }, { l: '4' }] },
-        { id: 'f1', k: 'franquero', label: 'Franquero', c: [{ l: '2', t: '6 a 14' }, 'F', 'F', null, null, null, { l: '2', t: '6 a 14' }] },
+        { id: 'f1', k: 'franquero', label: 'Franquero', c: [{ l: '2', t: '6 a 14', for: '1' }, 'F', 'F', null, null, null, { l: '2', t: '6 a 14', for: '1' }] },
       ],
       2: [],
     },
@@ -49,6 +49,17 @@ test('cronograma: el franquero cubre el franco; licencia y cobertura cambian qui
   assert.equal(mar.worker, '3');
   const sch = cronoSchedules(s, '2026-12-01', '2026-12-01');
   assert.deepEqual(sch.get('3').byDate['2026-12-01'].map((b) => [b.start, b.end]), [['06:00', '14:00']]);
+});
+
+test('cronograma: un franco sin nadie asignado queda sin cubrir, aunque haya un franquero con ese horario', () => {
+  const s = base();
+  s.cronos[0].weeks[1][2].c[0] = { l: '2', t: '6 a 14' }; // sin «for»
+  const cov = baseCoverage(s, s.cronos[0], '2026-11-30');
+  assert.equal(cov.needs.find((n) => n.key === 'r1').by, undefined);
+  assert.ok(cronDay(s, s.cronos[0], '2026-11-30').items.some((x) => x.key === 'r1' && x.state === 'hueco'));
+  // pero se recomienda a la franquera libre con ese horario
+  const rec = recommendFor(s, s.cronos[0], '2026-11-30', { forL: '1', t: '6 a 14' });
+  assert.equal(rec[0].l, '2');
 });
 
 test('cronograma: turno + 8 h extra se une en un turno de 16 h y Fichadas lo toma completo', () => {

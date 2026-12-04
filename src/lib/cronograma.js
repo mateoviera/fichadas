@@ -93,17 +93,39 @@ function baseDay(state, cron, dk) {
     else { e.from = e.from || c.from; e.t = e.t || c.t; e.for = e.for || c.for; }
   }
   covers = [...byL.values()];
-  // Primero los franqueros que tienen indicado a quién cubren; después, por horario.
+  // Un franco queda cubierto solo si se asignó a alguien (for). Si no, queda sin cubrir:
+  // la app recomienda (recommendFor) pero no asigna sola.
   for (const n of needs) {
     const c = covers.find((x) => !x.covers && x.for && x.for === n.forL);
     if (c) { c.covers = n; c.t = c.t || n.t; n.by = c; }
   }
-  for (const n of needs) {
-    if (n.by) continue;
-    const c = covers.find((x) => !x.covers && !x.for && x.t === n.t) || covers.find((x) => !x.covers && !x.for && !x.t);
-    if (c) { c.covers = n; c.t = c.t || n.t; n.by = c; }
-  }
   return { people, needs, covers };
+}
+
+/**
+ * Candidatos para cubrir un franco (need) de `cron` en la fecha, mejores primero:
+ * franqueros sin nadie asignado ese día, con el mismo horario, del mismo establecimiento.
+ * Devuelve [{ cron, wk, row, l, t, for, score, why }].
+ */
+export function recommendFor(state, cron, dk, need) {
+  const d = dow(dk), out = [];
+  for (const k of state.cronos || []) {
+    const wk = cronWeek(state, k, dk);
+    for (const r of k.weeks?.[wk] || []) {
+      if (!isFq(r)) continue;
+      const z = r.c[d], l = isObj(z) ? z.l : rowOwner(r);
+      if (!l || z === 'F' || gone(state, l, dk) || leaveOf(state, l, dk)) continue;
+      const cell = isObj(z) ? z : {};
+      if (cell.for === need.forL && (cell.to || k.id) === cron.id) continue; // ya es quien lo cubre
+      const busy = !!cell.for, away = cell.to && cell.to !== cron.id, sameT = cell.t ? cell.t === need.t : null;
+      let score = 0, why = [];
+      if (!busy) { score += 4; why.push(isObj(z) ? 'libre ese día' : 'sin turno ese día'); } else why.push(`ya cubre a otra persona`);
+      if (sameT === true) { score += 3; why.push(`tiene ${need.t}`); } else if (sameT === null) score += 1; else why.push(`tiene ${cell.t}`);
+      if (k.id === cron.id) score += 2; else if (!away) why.push(`de ${k.name}`);
+      out.push({ cron: k, wk, row: r, l, t: cell.t || null, for: cell.for || null, score, why: why.join(' · ') });
+    }
+  }
+  return out.sort((a, b) => b.score - a.score);
 }
 
 /**
