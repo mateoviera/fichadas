@@ -602,7 +602,10 @@ function Sheet(props) {
       }
     } else {
       const own = cov.needs.map((n) => ({ n, k: c }));
-      const others = cronos.filter((k) => k.id !== c.id).flatMap((k) => baseCoverage(state, k, sheet.date).needs.filter((n) => n.why === 'franco' && !n.by).map((n) => ({ n, k })));
+      // Todos los francos de los otros establecimientos ese día: primero los que nadie cubre.
+      // Si ya lo cubre otro sin estar indicado, elegirlo acá lo deja asignado a esta persona.
+      const others = cronos.filter((k) => k.id !== c.id).flatMap((k) => baseCoverage(state, k, sheet.date).needs.filter((n) => n.why === 'franco').map((n) => ({ n, k })))
+        .sort((a, b) => (a.n.by ? 1 : 0) - (b.n.by ? 1 : 0) || (a.n.by?.l === l ? -1 : 0) - (b.n.by?.l === l ? -1 : 0));
       const coverOpt = ({ n, k }) => opt({ t: n.t, for: n.forL, to: k.id === c.id ? null : k.id }, `Cubre a ${name(n.forL)}`, `${tLabel(n.t)} · ${k.name}${k.id !== c.id && cronWeek(state, k, sheet.date) !== sheet.wk ? ` (su Semana ${cronWeek(state, k, sheet.date)})` : ''}${n.by && n.by.l !== l ? ` · hoy lo cubre ${name(n.by.l)}` : n.by ? ' · ya lo cubre' : ' · sin cubrir'}`, k.id === c.id ? '' : 'green');
       body = (
         <div className="stack">
@@ -611,7 +614,7 @@ function Sheet(props) {
           {opt('F', 'Franco', 'No trabaja')}
           {own.length > 0 && <div className="cr-lbl">Francos de {c.name}</div>}
           {own.map(coverOpt)}
-          {others.length > 0 && <div className="cr-lbl">Francos sin cubrir en otros establecimientos</div>}
+          {others.length > 0 && <div className="cr-lbl">Francos en otros establecimientos</div>}
           {others.map(coverOpt)}
           <div className="cr-lbl">Otro</div>
           {SHIFTS.slice(0, 3).map((t) => opt({ t, for: null, to: null }, `A disposición · ${tLabel(t)}`, 'Trabaja ese horario sin cubrir a nadie en particular'))}
