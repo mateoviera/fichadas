@@ -164,7 +164,25 @@ export function busyOn(state, dk) {
   for (const c of state.cronos || []) cronDay(state, c, dk).items.forEach((x) => x.worker && s.add(x.worker));
   return s;
 }
-export const francosAll = (state, dk) => (state.cronos || []).flatMap((c) => cronDay(state, c, dk).francos.map((l) => ({ l, cron: c.id })));
+/**
+ * Dónde figura una persona un día según los cronogramas, sin novedades: una entrada por celda.
+ * `at` es el cronograma donde trabaja (el destino si la celda dice «va a otro»).
+ * Más de una entrada = la persona está cargada dos veces ese día.
+ */
+export function placesOn(state, l, dk) {
+  const out = [], d = dow(dk);
+  if (!l) return out;
+  for (const c of state.cronos || []) {
+    const wk = cronWeek(state, c, dk);
+    for (const r of c.weeks?.[wk] || []) {
+      const x = r.c[d];
+      if (isObj(x) && x.l === l) out.push({ cron: c, wk, row: r, d, t: x.t || (isFq(r) ? null : r.t), at: x.to && x.to !== c.id ? x.to : c.id, cell: x });
+    }
+  }
+  return out;
+}
+
+export const francosAll =(state, dk) => (state.cronos || []).flatMap((c) => cronDay(state, c, dk).francos.map((l) => ({ l, cron: c.id })));
 export const franqueros = (state) => [...new Set((state.cronos || []).flatMap((c) => Object.values(c.weeks || {}).flat().filter(isFq).flatMap((r) => r.c.filter(isObj).map((x) => x.l))))];
 /** Legajos que figuran en algún cronograma. */
 export const cronoPeople = (state) => new Set((state.cronos || []).flatMap((c) => Object.values(c.weeks || {}).flat().flatMap((r) => r.c.filter(isObj).map((x) => x.l))));
