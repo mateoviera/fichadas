@@ -119,3 +119,32 @@ test('rotativo: un turno de 16 h sin cargar pasa 8 h a la diferencia, no a horas
   assert.equal(s.nDoble, 1);
   assert.equal(s.horasExtra, 30); // la salida 14:30 del 12/11
 });
+
+test('vigencia: antes de la fecha no se usa el cronograma', () => {
+  const s = state();
+  s.settings.cronoVigencia = { C: '2026-12-03' };
+  const r = run(s)['1'];
+  assert.equal(r.sch.from, '2026-12-03');
+  // 01 y 02/12 ya no le tocaban por cronograma: quedan 03 (sin egreso), 04 (falta sin aviso) y 05.
+  assert.equal(r.summary.nTocan, 3);
+  assert.ok(r.allRows.filter((x) => x.date < '2026-12-03').every((x) => !x.inst));
+});
+
+test('vigencia: un rotativo que pasa a cronograma el 30/11 cuenta el cupo hasta el 29 y el cronograma desde el 30', () => {
+  const NURSE = { id: 'enf', name: 'Rotativo enfermería', type: 'rotativo', blocks: [{ start: '06:00', end: '14:00' }, { start: '14:00', end: '22:00' }, { start: '22:00', end: '06:00' }] };
+  const punches = [];
+  for (const d of [...Array.from({ length: 24 }, (_, i) => i + 1).filter((d) => d !== 11), 30]) punches.push({ e: 'A', l: '5', t: toTs(2026, 11, d, 6, 0), f: 'f' }, { e: 'A', l: '5', t: toTs(2026, 11, d, 14, 0), f: 'f' });
+  const st = {
+    punches, schedules: [NURSE], holidays: [], leaves: [], vacGroups: [], cronoNov: [], establishments: { A: { id: 'A', name: 'Casa A' } },
+    employees: { 5: { legajo: '5', name: 'Enfermera', scheduleId: 'enf' } },
+    files: [{ id: 'f', estId: 'A', from: '2026-11-01', to: '2026-11-30' }],
+    settings: { cronoStart: '2026-11-30', cronoVigencia: { C: '2026-11-30' } },
+    cronos: [{ id: 'C', name: 'Casa A', est: 'A', weeks: { 1: [{ id: 'r', k: 'fijo', t: '6 a 14', c: Array(7).fill({ l: '5' }) }], 2: [{ id: 'r', k: 'fijo', t: '6 a 14', c: Array(7).fill({ l: '5' }) }] } }],
+  };
+  const x = computeReport(st, { from: '2026-11-01', to: '2026-11-30' }).list[0];
+  assert.match(x.sch.name, /hasta el .* desde el /);
+  assert.equal(x.summary.quota.days, 23);
+  assert.equal(x.summary.nTocan, 24);
+  assert.equal(x.summary.nCompletos, 24);
+  assert.equal(x.summary.diferencia, 0);
+});

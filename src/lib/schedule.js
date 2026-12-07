@@ -33,6 +33,12 @@ export function blockText(b, estName) {
 /** Lista de renglones legibles de un horario. */
 export function scheduleLines(sch, estName) {
   if (!sch) return [];
+  if (sch.type === 'cronograma' && sch.from) {
+    const dmy = (k) => `${Number(k.slice(8))}/${Number(k.slice(5, 7))}`;
+    const prev = new Date(Date.UTC(+sch.from.slice(0, 4), +sch.from.slice(5, 7) - 1, +sch.from.slice(8) - 1)).toISOString().slice(0, 10);
+    const crono = sch.name.slice(sch.name.indexOf('Cronograma'));
+    return [`Hasta el ${dmy(prev)}: ${sch.before ? scheduleLines(sch.before, estName).join(' · ') : 'sin horario en la ficha'}`, `Desde el ${dmy(sch.from)}: ${crono.replace(/ desde el .*$/, '')} (turnos de cada día según el cronograma, con coberturas y cambios)`];
+  }
   if (sch.type === 'cronograma') return [`${sch.name} (turnos de cada día según el cronograma, con coberturas y cambios)`];
   if (sch.type === 'rotativo') return [`${sch.split ? 'Rotativo cortado' : 'Rotativo'}: ${sch.blocks.map((b) => blockText(b, estName)).join(' · ')}`];
   return sch.blocks.map((b) => `${daysText(b.days)} ${blockText(b, estName)}`);

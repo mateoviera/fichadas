@@ -1,12 +1,12 @@
 import { useMemo, useState, useEffect } from 'react';
-import { useStore, saveCrono, setCronos, addCronoNov, removeCronoNov, newId } from '../lib/store.js';
+import { useStore, saveCrono, setCronos, addCronoNov, removeCronoNov, newId, setSettings } from '../lib/store.js';
 import { Modal, Avatar, useToast } from '../components/ui.jsx';
 import { Icon } from '../components/Icon.jsx';
 import EmployeeDrawer from './EmployeeDrawer.jsx';
 import { todayKey, addDays } from '../lib/time.js';
 import {
   baseCoverage, SHIFTS, MOTIVOS, CUENTA, dow, mondayOf, weekNo, tLabel, cronDay, huecos, bajasEn, busyOn,
-  francosAll, franqueros, weekHours, tRank, cronStart, cronWeek, novLine, novDate, isFq, rowOwner, rowHours, placesOn, recommendFor,
+  francosAll, franqueros, weekHours, tRank, cronStart, cronWeek, novLine, novDate, isFq, rowOwner, rowHours, placesOn, recommendFor, cronFrom,
 } from '../lib/cronograma.js';
 
 /** Otras celdas donde esa persona figura el mismo día (doble carga). */
@@ -349,6 +349,9 @@ function Editor(props) {
           <label className="field" style={{ minWidth: 180 }}><span>Categoría</span>
             <input className="input" list="crono-cats" value={cron.cat || ''} placeholder="Ej.: Enfermería, HDD" onChange={(e) => save((c) => { c.cat = e.target.value; })} onBlur={(e) => save((c) => { c.cat = e.target.value.trim(); })} />
             <datalist id="crono-cats">{cats.map((k) => <option key={k} value={k} />)}</datalist>
+          </label>
+          <label className="field" title="Desde este día Fichadas controla a estas personas con el cronograma. Antes, con el horario de su ficha. Vacío: siempre."><span>Vigente desde (Fichadas)</span>
+            <input type="date" className="input" value={cronFrom(state, cron)} onChange={(e) => setSettings({ cronoVigencia: { ...(state.settings.cronoVigencia || {}), [cron.id]: e.target.value } })} />
           </label>
           <label className="field"><span>Semana 1 empezó el lunes</span>
             <input type="date" className="input" value={start} onChange={(e) => e.target.value && save((c) => { c.start = mondayOf(e.target.value); })} />
@@ -752,6 +755,8 @@ function Sheet(props) {
       } else { const rows = [blank('6 a 14'), blank('14 a 22'), blank('22 a 6'), blank(null, 'franquero')]; weeks = { 1: rows, 2: clone(rows) }; }
       const id = newId();
       saveCrono({ id, name: f.name.trim(), est: '', cat: (f.cat ?? catF ?? '').trim(), weeks });
+      // Rige en Fichadas desde hoy: los días anteriores siguen con el horario de la ficha.
+      setSettings({ cronoVigencia: { ...(state.settings.cronoVigencia || {}), [id]: props.today } });
       setCi(id);
       toast(`Cronograma «${f.name.trim()}» creado`); close();
     }}>Crear cronograma</button>;

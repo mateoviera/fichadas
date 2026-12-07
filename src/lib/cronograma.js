@@ -23,6 +23,9 @@ export function weekNo(dk, start = DEFAULT_CYCLE_START) {
 export const cronStart = (state, cron) => cron?.start || state?.settings?.cronoStart || DEFAULT_CYCLE_START;
 /** Semana 1 o 2 de ese cronograma en una fecha. */
 export const cronWeek = (state, cron, dk) => weekNo(dk, cronStart(state, cron));
+/** Desde qué día Fichadas usa ese cronograma ('' = siempre). Antes, cada persona se controla con el horario de su ficha. */
+export const cronFrom = (state, cron) => state?.settings?.cronoVigencia?.[cron?.id] || '';
+const vigente = (state, cron, dk) => { const f = cronFrom(state, cron); return !f || dk >= f; };
 export const tLabel = (t) => (t ? `${t.replace(/\b22 a 6\b/, '22 a 06')} h` : 'Horario a confirmar');
 export const tRank = (t) => { const i = TORDER.indexOf(t); return i < 0 ? 99 : i; };
 
@@ -225,7 +228,8 @@ export function weekHours(state, mon) {
 
 /**
  * Turnos esperados de cada persona entre dos fechas según los cronogramas (con coberturas, cambios y horas extra).
- * Devuelve Map(legajo → { byDate: {AAAA-MM-DD: [{start,end,est,label}]}, crons: Set(nombre) }).
+ * Devuelve Map(legajo → { byDate: {AAAA-MM-DD: [{start,end,est,label}]}, tags, crons: Set(nombre), from }).
+ * Los días anteriores a la vigencia de cada cronograma (cronFrom) no se incluyen.
  * Los tramos contiguos del mismo día se unen (ej. turno + 8 h extra = un turno de 16 h).
  */
 export function cronoSchedules(state, from, to) {
@@ -247,7 +251,7 @@ export function cronoSchedules(state, from, to) {
   };
   const tag = (l, dk, t) => { if (l) (get(l).tags[dk] ||= []).push(t); };
   for (const dk of eachDay(addDays(from, -1), to)) {
-    const days = state.cronos.map((c) => [c, cronDay(state, c, dk).items]);
+    const days = state.cronos.filter((c) => vigente(state, c, dk)).map((c) => [c, cronDay(state, c, dk).items]);
     // Franqueros libres ese día (sin turno asignado): si cubren a alguien, es su día de trabajo, no un turno de más.
     const free = new Set(days.flatMap(([, items]) => items.filter((x) => x.worker && x.worker === x.l && !parseShift(x.t).length).map((x) => x.l)));
     for (const [c, items] of days) for (const x of items) {
@@ -274,6 +278,9 @@ export function cronoSchedules(state, from, to) {
     }
   }
   for (const o of out.values()) {
+    // Desde cuándo rige el cronograma para esa persona: la vigencia más temprana de los cronogramas donde figura.
+    const fs = state.cronos.filter((c) => o.crons.has(c.name)).map((c) => cronFrom(state, c));
+    o.from = fs.includes('') || !fs.length ? '' : fs.sort()[0];
     for (const [dk, bs] of Object.entries(o.byDate)) {
       const norm = bs.map((b) => { const s = toMin(b.start); let e = toMin(b.end); if (e <= s) e += 1440; return { ...b, s, e }; }).sort((a, b) => a.s - b.s);
       const merged = [];

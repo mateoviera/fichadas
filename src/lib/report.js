@@ -2,7 +2,7 @@ import { analyzeEmployee, summarize, balance, rotativoQuota, ISSUE_LABELS, INFO_
 import { punchesByLegajo } from './store.js';
 import { isFullDay } from './personal.js';
 import { cronoSchedules, cronoLeaves } from './cronograma.js';
-import { DAY, keyToTs, dateKey, fmtTime, fmtDate, fmtDuration, WEEKDAYS_SHORT, weekday, eachDay } from './time.js';
+import { DAY, keyToTs, dateKey, fmtTime, fmtDate, fmtDuration, WEEKDAYS_SHORT, weekday, eachDay, addDays } from './time.js';
 
 const eachDayIn = (a, b, from, to) => (a > to || b < from ? [] : eachDay(a < from ? from : a, b > to ? to : b));
 
@@ -61,19 +61,26 @@ export function computeReport(state, { from, to, estId = '', sector = '', q = ''
     const ests = new Set(all.map((p) => p.e));
     if (estId && !ests.has(estId)) continue;
     const cs = crono.get(l);
-    const sch = cs ? { id: `crono-${l}`, _v: ++reportSeq, type: 'cronograma', name: `Cronograma: ${[...cs.crons].join(', ')}`, byDate: cs.byDate } : schedById[emp.scheduleId] || null;
+    const ficha = schedById[emp.scheduleId] || null;
+    // Antes de la vigencia del cronograma se usa el horario de la ficha; desde ese día, el cronograma.
+    const V = cs && cs.from && from && cs.from > from ? cs.from : '';
+    const cronoSch = cs && { id: `crono-${l}`, _v: ++reportSeq, type: 'cronograma', name: `Cronograma: ${[...cs.crons].join(', ')}`, byDate: cs.byDate };
+    const sch = cs ? (V ? { ...cronoSch, name: `${ficha ? ficha.name || 'Horario de la ficha' : 'Sin horario'} hasta el ${fmtDate(addDays(V, -1))} · ${cronoSch.name} desde el ${fmtDate(V)}`, before: ficha, from: V } : cronoSch) : ficha;
     const punches = all.filter((p) => p.t >= lo && p.t < hi);
     const leaves = [...state.leaves.filter((x) => x.legajo === l && leaveCounts(x)), ...cronoLeaves(state, l)];
-    let rows = analyzeEmployee({
+    const run = (schedule, a, b) => analyzeEmployee({
       punches,
-      schedule: sch,
+      schedule,
       settings: state.settings,
       holidays,
       leaves,
-      from,
-      to,
+      from: a,
+      to: b,
       isCovered: (dk, est) => (est ? [est] : [...ests]).some((e) => covered(e, dk)),
     });
+    let rows = V
+      ? [...run(ficha, from, addDays(V, -1)).filter((r) => r.date < V), ...run(cronoSch, V, to).filter((r) => r.date >= V)]
+      : run(sch, from, to);
     if (estId) rows = rows.filter((r) => !r.est || r.est === estId);
     // Coberturas, cambios y horas extra del cronograma: se muestran en el turno de ese día.
     const tags = cs?.tags || {};
@@ -86,25 +93,29 @@ export function computeReport(state, { from, to, estId = '', sector = '', q = ''
     }
     for (const r of rows) if (!r.inst && tags[r.date] && !tagged.has(r.date)) { r.tags = tags[r.date]; tagged.add(r.date); }
     const summary = summarize(rows);
-    if (sch?.type === 'rotativo') {
+    const rot = V ? ficha?.type === 'rotativo' && ficha : sch?.type === 'rotativo' && sch;
+    if (rot) {
       // Rotativos: lo esperado es el cupo mensual (del 1 al anteúltimo menos 6 francos), no turno por turno.
+      // Si desde una fecha rige un cronograma, el cupo se cuenta hasta el día anterior y después se suman los turnos del cronograma.
+      const pre = V ? rows.filter((r) => r.date < V) : rows;
+      const post = V ? summarize(rows.filter((r) => r.date >= V)) : null;
       const quota = rotativoQuota({
-        schedule: sch,
+        schedule: rot,
         from,
         to,
         isCovered: (dk) => [...ests].some((e) => covered(e, dk)),
         // El franco compensatorio no baja el cupo: el turno que no hizo resta en la diferencia.
-        isOff: (dk) => (emp.hireDate && dk < emp.hireDate) || (emp.exitDate && dk > emp.exitDate) || leaves.some((x) => x.type !== FRANCO_COMP && dk >= x.from && dk <= (x.to || x.from)),
+        isOff: (dk) => (V && dk >= V) || (emp.hireDate && dk < emp.hireDate) || (emp.exitDate && dk > emp.exitDate) || leaves.some((x) => x.type !== FRANCO_COMP && dk >= x.from && dk <= (x.to || x.from)),
       });
       summary.quota = quota;
-      summary.expected = quota.minutes;
-      summary.fc = leaves.filter((x) => x.type === FRANCO_COMP).reduce((a, x) => a + [...eachDayIn(x.from, x.to || x.from, from, to)].length, 0);
+      summary.expected = quota.minutes + (post ? post.expected : 0);
+      summary.fc = leaves.filter((x) => x.type === FRANCO_COMP).reduce((a, x) => a + [...eachDayIn(x.from, x.to || x.from, from, V ? addDays(V, -1) : to)].length, 0) + (post ? post.fc : 0);
       balance(summary);
-      const full = rows.filter((r) => r.inst && r.entry && r.exit);
+      const full = pre.filter((r) => r.inst && r.entry && r.exit);
       // En turno cortado, un día cuenta como turno completo aunque tenga dos tramos.
-      summary.daysWorked = sch.split ? new Set(full.map((r) => r.date)).size : full.length;
-      summary.nTocan = Math.round(quota.days * 10) / 10;
-      summary.nCompletos = summary.daysWorked;
+      summary.daysWorked = rot.split ? new Set(full.map((r) => r.date)).size : full.length;
+      summary.nTocan = Math.round((quota.days + (post ? post.nTocan : 0)) * 10) / 10;
+      summary.nCompletos = summary.daysWorked + (post ? post.nCompletos : 0);
     }
     const shown = rows.filter((r) => rowMatches(r, status));
     if ((!rows.length && !summary.quota?.minutes) || (status !== 'todos' && !shown.length)) continue;
