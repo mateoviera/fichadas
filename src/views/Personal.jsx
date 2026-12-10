@@ -15,6 +15,10 @@ export default function Personal() {
   const [sector, setSector] = useState('');
   const [statusF, setStatusF] = useState('activos');
   const [onlyNoSch, setOnlyNoSch] = useState(false);
+  const NOF = { senMin: '', senMax: '', pos: [], est: '', group: '', hireFrom: '', hireTo: '', sort: 'nombre' };
+  const [f, setF] = useState(NOF);
+  const [showF, setShowF] = useState(false);
+  const setFF = (patch) => setF((x) => ({ ...x, ...patch }));
   const [sel, setSel] = useState(() => new Set());
   const [bulk, setBulk] = useState({ sch: '', sector: '', group: '' });
   const [detail, setDetail] = useState(null);
@@ -32,17 +36,69 @@ export default function Personal() {
   const schById = Object.fromEntries(state.schedules.map((s) => [s.id, s]));
   const groupName = Object.fromEntries((state.vacGroups || []).map((g) => [g.id, g.name]));
 
+  // Establecimientos de cada persona: los de su horario y los de los cronogramas donde figura.
+  const estsOf = useMemo(() => {
+    const m = new Map();
+    const add = (l, id) => { if (!id) return; if (!m.has(l)) m.set(l, new Set()); m.get(l).add(id); };
+    const schEst = Object.fromEntries(state.schedules.map((x) => [x.id, (x.blocks || []).map((b) => b.est).filter(Boolean)]));
+    for (const e of Object.values(state.employees)) for (const id of schEst[e.scheduleId] || []) add(e.legajo, id);
+    for (const c of state.cronos || []) for (const rows of Object.values(c.weeks || {})) for (const r of rows || []) for (const x of r.c || []) if (x && typeof x === 'object' && x.l) add(x.l, c.est);
+    return m;
+  }, [state.schedules, state.employees, state.cronos]);
+  const estName = (id) => state.establishments[id]?.name || id;
+  const ests = useMemo(() => [...new Set([...estsOf.values()].flatMap((x) => [...x]))].filter((id) => state.establishments[id]).sort((a, b) => estName(a).localeCompare(estName(b), 'es')), [estsOf, state.establishments]);
+
   const all = Object.values(state.employees);
   const counts = { activos: all.filter((e) => !e.exitDate || e.exitDate > today).length, baja: all.filter((e) => e.exitDate && e.exitDate <= today).length };
+  const inStatus = (e) => statusF === 'todos' || (statusF === 'baja' ? e.exitDate && e.exitDate <= today : !e.exitDate || e.exitDate > today);
+  const positions = useMemo(() => {
+    const c = {};
+    for (const e of all) if (inStatus(e)) { const k = e.position || '(sin puesto)'; c[k] = (c[k] || 0) + 1; }
+    return Object.entries(c).sort((a, b) => a[0].localeCompare(b[0], 'es'));
+  }, [state.employees, statusF, today]);
+  const years = (e) => { const x = seniority(e.hireDate); return x ? x.totalMonths / 12 : null; };
+  const nF = (f.senMin !== '' || f.senMax !== '' ? 1 : 0) + (f.hireFrom || f.hireTo ? 1 : 0) + (f.pos.length ? 1 : 0) + (f.est ? 1 : 0) + (f.group ? 1 : 0);
+
   const list = useMemo(() => {
     const n = q.trim().toLowerCase();
+    const lo = f.senMin === '' ? null : Number(f.senMin);
+    const hi = f.senMax === '' ? null : Number(f.senMax);
+    const pos = new Set(f.pos);
+    const byName = (a, b) => splitName(a).join(' ').localeCompare(splitName(b).join(' '), 'es') || Number(a.legajo) - Number(b.legajo);
+    const sorters = {
+      nombre: byName,
+      antiguedad: (a, b) => (a.hireDate || '9999').localeCompare(b.hireDate || '9999') || byName(a, b),
+      legajo: (a, b) => Number(a.legajo) - Number(b.legajo),
+      puesto: (a, b) => (a.position || '~').localeCompare(b.position || '~', 'es') || byName(a, b),
+    };
     return Object.values(state.employees)
-      .filter((e) => statusF === 'todos' || (statusF === 'baja' ? e.exitDate && e.exitDate <= today : !e.exitDate || e.exitDate > today))
+      .filter(inStatus)
       .filter((e) => !n || `${e.legajo} ${e.name} ${e.dni || ''} ${e.position || ''} ${e.sector || ''}`.toLowerCase().includes(n))
       .filter((e) => !sector || e.sector === sector)
       .filter((e) => !onlyNoSch || !e.scheduleId)
-      .sort((a, b) => splitName(a).join(' ').localeCompare(splitName(b).join(' '), 'es') || Number(a.legajo) - Number(b.legajo));
-  }, [state.employees, q, sector, statusF, onlyNoSch, today]);
+      .filter((e) => { if (lo === null && hi === null) return true; const y = years(e); return y !== null && (lo === null || y >= lo) && (hi === null || y < hi); })
+      .filter((e) => (!f.hireFrom || (e.hireDate && e.hireDate >= f.hireFrom)) && (!f.hireTo || (e.hireDate && e.hireDate <= f.hireTo)))
+      .filter((e) => !pos.size || pos.has(e.position || '(sin puesto)'))
+      .filter((e) => !f.est || estsOf.get(e.legajo)?.has(f.est))
+      .filter((e) => !f.group || (f.group === '__none' ? !e.vacGroup : e.vacGroup === f.group))
+      .sort(sorters[f.sort] || byName);
+  }, [state.employees, q, sector, statusF, onlyNoSch, today, f, estsOf]);
+
+  // Qué se imprime: las seleccionadas si hay, si no todo lo filtrado.
+  const printList = sel.size ? list.filter((e) => sel.has(e.legajo)) : list;
+  const filterText = [
+    statusF === 'activos' ? 'Activos' : statusF === 'baja' ? 'De baja' : 'Activos y de baja',
+    sector && `Sector: ${sector}`,
+    (f.senMin !== '' || f.senMax !== '') && `Antigüedad: ${f.senMin !== '' ? `desde ${f.senMin}` : ''}${f.senMin !== '' && f.senMax !== '' ? ' ' : ''}${f.senMax !== '' ? `hasta ${f.senMax}` : ''} años`,
+    (f.hireFrom || f.hireTo) && `Ingreso: ${f.hireFrom ? `desde ${fmtDate(f.hireFrom)}` : ''}${f.hireFrom && f.hireTo ? ' ' : ''}${f.hireTo ? `hasta ${fmtDate(f.hireTo)}` : ''}`,
+    f.pos.length && `Puesto: ${f.pos.join(', ')}`,
+    f.est && `Establecimiento: ${estName(f.est)}`,
+    f.group && `Grupo: ${f.group === '__none' ? 'sin grupo' : groupName[f.group] || ''}`,
+    onlyNoSch && 'Sin horario',
+    q.trim() && `Búsqueda: «${q.trim()}»`,
+    sel.size && `${sel.size} seleccionadas`,
+  ].filter(Boolean).join(' · ');
+  const byPos = Object.entries(printList.reduce((a, e) => { const k = e.position || '(sin puesto)'; a[k] = (a[k] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es'));
 
   const allSel = list.length > 0 && list.every((e) => sel.has(e.legajo));
   const toggle = (l) => setSel((s) => { const n = new Set(s); n.has(l) ? n.delete(l) : n.add(l); return n; });
@@ -99,6 +155,7 @@ export default function Personal() {
         <div className="row">
           <button className="btn" onClick={() => fileRef.current.click()} title="Columnas: legajo, apellido, nombre, dni, cuil, puesto, sector, ingreso, baja, horario, telefono, email">Importar CSV</button>
           {/* <button className="btn" onClick={exportCsv} disabled={!list.length}>Exportar CSV</button> */}
+          <button className="btn" onClick={() => window.print()} disabled={!printList.length} title="Imprime la lista tal como está filtrada (o solo las seleccionadas)">Imprimir{sel.size ? ` (${sel.size})` : ''}</button>
           <button className="btn primary" onClick={() => setAdding(true)}>Agregar persona</button>
           <input ref={fileRef} type="file" accept=".csv,.txt" hidden onChange={(e) => { e.target.files[0] && importCsv(e.target.files[0]); e.target.value = ''; }} />
         </div>
@@ -116,7 +173,73 @@ export default function Personal() {
           <button aria-pressed={statusF === 'todos'} onClick={() => setStatusF('todos')}>Todos</button>
         </div>
         <label className="row small"><input id="p-nosch" type="checkbox" checked={onlyNoSch} onChange={(e) => setOnlyNoSch(e.target.checked)} /> Sin horario</label>
+        <button className={`btn ${showF || nF ? 'soft' : ''}`} onClick={() => setShowF(!showF)} aria-expanded={showF}>Filtros{nF ? ` (${nF})` : ''} {showF ? '▴' : '▾'}</button>
       </div>
+
+      {showF && (
+        <div className="panel panel-pad pf">
+          <div className="pf-grid">
+            <div className="pf-field">
+              <span className="pf-label">Antigüedad (años trabajados)</span>
+              <div className="row">
+                <input className="input pf-num" type="number" min="0" step="1" placeholder="desde" value={f.senMin} onChange={(e) => setFF({ senMin: e.target.value })} aria-label="Antigüedad desde (años)" />
+                <span className="muted small">a</span>
+                <input className="input pf-num" type="number" min="0" step="1" placeholder="hasta" value={f.senMax} onChange={(e) => setFF({ senMax: e.target.value })} aria-label="Antigüedad hasta (años)" />
+              </div>
+              <div className="row pf-quick">
+                {[['Menos de 1', '', '1'], ['1 a 5', '1', '5'], ['5 a 10', '5', '10'], ['10 o más', '10', '']].map(([l, a, b]) => (
+                  <button key={l} className={`chip ${f.senMin === a && f.senMax === b ? 'on' : ''}`} onClick={() => setFF(f.senMin === a && f.senMax === b ? { senMin: '', senMax: '' } : { senMin: a, senMax: b })}>{l}</button>
+                ))}
+              </div>
+            </div>
+            <div className="pf-field">
+              <span className="pf-label">Fecha de ingreso</span>
+              <div className="row">
+                <input className="input" type="date" value={f.hireFrom} onChange={(e) => setFF({ hireFrom: e.target.value })} aria-label="Ingreso desde" />
+                <span className="muted small">a</span>
+                <input className="input" type="date" value={f.hireTo} onChange={(e) => setFF({ hireTo: e.target.value })} aria-label="Ingreso hasta" />
+              </div>
+            </div>
+            <label className="pf-field">
+              <span className="pf-label">Establecimiento</span>
+              <select className="input" value={f.est} onChange={(e) => setFF({ est: e.target.value })}>
+                <option value="">Todos</option>
+                {ests.map((id) => <option key={id} value={id}>{estName(id)}</option>)}
+              </select>
+            </label>
+            <label className="pf-field">
+              <span className="pf-label">Grupo de vacaciones</span>
+              <select className="input" value={f.group} onChange={(e) => setFF({ group: e.target.value })}>
+                <option value="">Todos</option>
+                <option value="__none">Sin grupo</option>
+                {(state.vacGroups || []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </select>
+            </label>
+            <label className="pf-field">
+              <span className="pf-label">Ordenar por</span>
+              <select className="input" value={f.sort} onChange={(e) => setFF({ sort: e.target.value })}>
+                <option value="nombre">Apellido</option>
+                <option value="antiguedad">Antigüedad (mayor primero)</option>
+                <option value="puesto">Puesto</option>
+                <option value="legajo">Legajo</option>
+              </select>
+            </label>
+          </div>
+          <div className="pf-field">
+            <span className="pf-label">Puestos {f.pos.length ? <button className="linkish" onClick={() => setFF({ pos: [] })}>quitar ({f.pos.length})</button> : <span className="muted">· tocá uno o varios</span>}</span>
+            <div className="pf-chips">
+              {positions.map(([p, n]) => (
+                <button key={p} className={`chip ${f.pos.includes(p) ? 'on' : ''}`} aria-pressed={f.pos.includes(p)} onClick={() => setFF({ pos: f.pos.includes(p) ? f.pos.filter((x) => x !== p) : [...f.pos, p] })}>{p} <span className="muted">{n}</span></button>
+              ))}
+            </div>
+          </div>
+          <div className="row pf-foot">
+            <span className="small muted">{list.length} {list.length === 1 ? 'persona' : 'personas'}</span>
+            <span className="grow" />
+            {nF > 0 && <button className="btn ghost" onClick={() => setF({ ...NOF, sort: f.sort })}>Limpiar filtros</button>}
+          </div>
+        </div>
+      )}
 
       {sel.size > 0 && (
         <div className="panel panel-pad row bulkbar">
@@ -138,7 +261,7 @@ export default function Personal() {
         </div>
       )}
 
-      <div className="panel table-wrap">
+      <div className="panel table-wrap no-print">
         <table className="people">
           <thead>
             <tr>
@@ -176,6 +299,33 @@ export default function Personal() {
             {!list.length && <tr><td colSpan={7} className="empty">No hay personas para mostrar.</td></tr>}
           </tbody>
         </table>
+      </div>
+      <div className="print-only pp">
+        <div className="pp-head">
+          <div><h2>Listado de personal</h2><p>{filterText}</p></div>
+          <div className="pp-gen">{printList.length} {printList.length === 1 ? 'persona' : 'personas'}<br />Impreso el {fmtDate(today)}</div>
+        </div>
+        <table className="pp-table">
+          <thead><tr><th>#</th><th>Legajo</th><th>Apellido y nombre</th><th>DNI</th><th>Puesto</th><th>Sector</th><th>Ingreso</th><th>Antigüedad</th></tr></thead>
+          <tbody>
+            {printList.map((e, i) => {
+              const [last, first] = splitName(e);
+              return (
+                <tr key={e.legajo}>
+                  <td>{i + 1}</td><td>{e.legajo}</td><td><b>{last}</b>{first && `, ${first}`}</td><td>{e.dni || ''}</td>
+                  <td>{e.position || ''}</td><td>{e.sector || ''}</td><td>{e.hireDate ? fmtDate(e.hireDate) : ''}</td>
+                  <td>{e.hireDate ? fmtSeniority(seniority(e.hireDate)) : ''}{e.exitDate && e.exitDate <= today ? ` (baja ${fmtDate(e.exitDate)})` : ''}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {byPos.length > 1 && (
+          <table className="pp-table pp-sum">
+            <thead><tr><th>Resumen por puesto</th><th>Personas</th></tr></thead>
+            <tbody>{byPos.map(([p, n]) => <tr key={p}><td>{p}</td><td>{n}</td></tr>)}</tbody>
+          </table>
+        )}
       </div>
       {detail && <EmployeeDrawer legajo={detail} onClose={() => setDetail(null)} />}
       {adding && <AddPerson onClose={() => setAdding(false)} onCreated={(l) => { setAdding(false); setDetail(l); }} />}
