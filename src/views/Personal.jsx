@@ -182,6 +182,7 @@ export default function Personal() {
       </div>
 
       <div className="fbar">
+        <span className="fbar-title">Filtros</span>
         <FPill label="Antigüedad" value={(f.senMin !== '' || f.senMax !== '') && (f.senMin !== '' && f.senMax !== '' ? `${f.senMin}–${f.senMax} años` : f.senMin !== '' ? `${f.senMin}+ años` : `menos de ${f.senMax} años`)} onClear={() => setFF({ senMin: '', senMax: '' })}>
           <div className="fpop-list">
             {[['Menos de 1 año', '', '1'], ['1 a 5 años', '1', '5'], ['5 a 10 años', '5', '10'], ['10 años o más', '10', '']].map(([l, a, b]) => (
