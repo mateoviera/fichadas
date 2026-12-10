@@ -102,12 +102,13 @@ export default function Cronogramas() {
           <h2>Cronogramas</h2>
           <p>{wkTxt} · {dm(days[0])} al {dm(days[6])}. Tocá un turno para cubrirlo, cambiarlo o dejar constancia.</p>
         </div>
-        <div className="row">
-          {wide && !editing && <div className="seg" role="group" aria-label="Vista">{[['dia', 'Día'], ['semana', 'Semana']].map(([k, l]) => <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div>}
-          {wide && <button className={`btn ${editing ? 'primary' : 'soft'}`} onClick={() => { setCi(cron.id); setEdit(!edit); }}>{editing ? 'Listo' : '✎ Editar cronograma'}</button>}
-          {!editing && wide && <button className="btn soft" onClick={() => setSheet({ kind: 'cnuevo' })}>+ Nuevo cronograma</button>}
-          {!editing && <button className="btn primary" onClick={() => setSheet({ kind: 'rapida', date: day, cron: cron.id })}><Icon name="plus" size={15} />Novedad</button>}
-        </div>
+      </div>
+      <div className="cr-toolbar">
+        {wide && <button className={`btn ${editing ? 'primary' : 'soft'}`} onClick={() => { setCi(cron.id); setEdit(!edit); }}>{editing ? 'Listo' : '✎ Editar cronograma'}</button>}
+        {!editing && wide && <button className="btn soft" onClick={() => setSheet({ kind: 'cnuevo' })}>+ Nuevo cronograma</button>}
+        <span className="spacer" />
+        {wide && !editing && <div className="seg" role="group" aria-label="Vista">{[['dia', 'Día'], ['semana', 'Semana']].map(([k, l]) => <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div>}
+        {!editing && <button className="btn primary" onClick={() => setSheet({ kind: 'rapida', date: day, cron: cron.id })}><Icon name="plus" size={15} />Novedad</button>}
       </div>
 
       {cats.length > 0 && (

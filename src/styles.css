@@ -934,6 +934,7 @@ kbd { font: 500 10.5px var(--font-mono); padding: 2px 5px; border-radius: 5px; b
 .rec-tag { flex: none; font-style: normal; font-size: 11px; font-weight: 600; color: var(--ok); background: var(--ok-soft); padding: 1px 6px; border-radius: 99px; }
 .cr-range { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--sunken); }
 .cr-range input[type="time"] { width: auto; }
+.cr-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -4px 0 14px; }
 .cr-align { padding: 8px 12px; border-radius: 10px; background: var(--sunken); }
 .cr-align .alt { color: var(--warn); }
 .cr-preview { padding: 10px 12px; border-radius: 12px; background: var(--sunken); font-size: 13.5px; }
