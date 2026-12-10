@@ -105,6 +105,7 @@ export default function Cronogramas() {
         <div className="row">
           {wide && !editing && <div className="seg" role="group" aria-label="Vista">{[['dia', 'Día'], ['semana', 'Semana']].map(([k, l]) => <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div>}
           {wide && <button className={`btn ${editing ? 'primary' : 'soft'}`} onClick={() => { setCi(cron.id); setEdit(!edit); }}>{editing ? 'Listo' : '✎ Editar cronograma'}</button>}
+          {!editing && wide && <button className="btn soft" onClick={() => setSheet({ kind: 'cnuevo' })}>+ Nuevo cronograma</button>}
           {!editing && <button className="btn primary" onClick={() => setSheet({ kind: 'rapida', date: day, cron: cron.id })}><Icon name="plus" size={15} />Novedad</button>}
         </div>
       </div>
@@ -368,9 +369,8 @@ function Editor(props) {
           <div className="seg">{[1, 2].map((w) => <button key={w} aria-pressed={wk === w} onClick={() => setWk(w)}>Semana {w}</button>)}</div>
           <span className="muted small" title="Semana del calendario que corresponde a la que estás editando">{dm(dateFor(0))} al {dm(dateFor(6))}</span>
           <button className="btn sm" onClick={() => { save((c) => { c.weeks[wk === 1 ? 2 : 1] = clone(c.weeks[wk] || []); }); toast(`Semana ${wk} copiada a la otra`); }}>Copiar a Semana {wk === 1 ? 2 : 1}</button>
-          <button className="btn sm" title="Lo cargado en Semana 1 pasa a Semana 2 y al revés. Las fechas de cada semana no cambian." onClick={() => { save((c) => { const a = c.weeks[1] || []; c.weeks[1] = c.weeks[2] || []; c.weeks[2] = a; }); toast('Semana 1 y 2 invertidas'); }}>Invertir Semana 1 y 2</button>
           </>}
-          <label className="small row" style={{ gap: 6 }} title="Para horarios fijos (profesionales, talleristas): una sola semana que se repite"><input type="checkbox" checked={weekly} onChange={(e) => { const v = { ...(state.settings.cronoSemanal || {}) }; if (e.target.checked) { v[cron.id] = true; save((c) => { c.weeks[2] = clone(c.weeks[1] || []); }); } else delete v[cron.id]; setSettings({ cronoSemanal: v }); }} /> Horario fijo semanal (sin Semana 1 y 2)</label>
+          <label className="small row" style={{ gap: 6 }} title="Sin Semana 1 y 2: la misma semana se repite siempre (profesionales, talleristas)"><input type="checkbox" checked={weekly} onChange={(e) => { const v = { ...(state.settings.cronoSemanal || {}) }; if (e.target.checked) { v[cron.id] = true; save((c) => { c.weeks[2] = clone(c.weeks[1] || []); }); } else delete v[cron.id]; setSettings({ cronoSemanal: v }); }} /> Horario fijo</label>
         </div>
         {align.length > 0 && (
           <div className="cr-align small">
@@ -792,7 +792,7 @@ function Sheet(props) {
         <input className="input" list="crono-cats-new" value={f.cat ?? catF} onChange={(e) => set({ cat: e.target.value })} placeholder={cats.length ? 'O escribí una nueva' : 'Ej.: Enfermería, HDD'} />
         <datalist id="crono-cats-new">{cats.map((k) => <option key={k} value={k} />)}</datalist>
         <div className="cr-lbl">Tipo</div>
-        <Opts list={['Rotativo (Semana 1 y 2)', 'Horario fijo semanal']} value={f.tipo || 'Rotativo (Semana 1 y 2)'} onChange={(v) => set({ tipo: v })} />
+        <Opts list={['Rotativo (Semana 1 y 2)', 'Horario fijo']} value={f.tipo || 'Rotativo (Semana 1 y 2)'} onChange={(v) => set({ tipo: v })} />
         <div className="cr-lbl">¿Cómo arrancar?</div>
         <Opts list={['Turnos 6 a 14, 14 a 22, 22 a 06 y franquero', 'Vacío', ...(cronos.length ? ['Copiar de otro'] : [])]} value={f.base} onChange={(v) => set({ base: v })} />
         {f.base === 'Copiar de otro' && <><Opts list={cronos.map((k) => k.name)} value={f.from} onChange={(v) => set({ from: v })} /><label className="row small"><input type="checkbox" checked={!!f.people} onChange={(e) => set({ people: e.target.checked })} /> Copiar también las personas</label></>}
@@ -808,7 +808,7 @@ function Sheet(props) {
       const id = newId();
       saveCrono({ id, name: f.name.trim(), est: '', cat: (f.cat ?? catF ?? '').trim(), weeks });
       // Rige en Fichadas desde hoy: los días anteriores siguen con el horario de la ficha.
-      setSettings({ cronoVigencia: { ...(state.settings.cronoVigencia || {}), [id]: props.today }, ...(f.tipo === 'Horario fijo semanal' ? { cronoSemanal: { ...(state.settings.cronoSemanal || {}), [id]: true } } : {}) });
+      setSettings({ cronoVigencia: { ...(state.settings.cronoVigencia || {}), [id]: props.today }, ...(f.tipo === 'Horario fijo' ? { cronoSemanal: { ...(state.settings.cronoSemanal || {}), [id]: true } } : {}) });
       setCi(id);
       toast(`Cronograma «${f.name.trim()}» creado`); close();
     }}>Crear cronograma</button>;
