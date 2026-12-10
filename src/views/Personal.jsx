@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useStore, upsertEmployee, bulkAssign, punchesByLegajo } from '../lib/store.js';
 import { useToast, Modal, Avatar } from '../components/ui.jsx';
 import { download, toCSV, parseCSV } from '../lib/io.js';
@@ -17,7 +18,6 @@ export default function Personal() {
   const [onlyNoSch, setOnlyNoSch] = useState(false);
   const NOF = { senMin: '', senMax: '', pos: [], est: '', group: '', hireFrom: '', hireTo: '', sort: 'nombre' };
   const [f, setF] = useState(NOF);
-  const [showF, setShowF] = useState(false);
   const setFF = (patch) => setF((x) => ({ ...x, ...patch }));
   const [sel, setSel] = useState(() => new Set());
   const [bulk, setBulk] = useState({ sch: '', sector: '', group: '' });
@@ -179,73 +179,62 @@ export default function Personal() {
           <button aria-pressed={statusF === 'todos'} onClick={() => setStatusF('todos')}>Todos</button>
         </div>
         <label className="row small"><input id="p-nosch" type="checkbox" checked={onlyNoSch} onChange={(e) => setOnlyNoSch(e.target.checked)} /> Sin horario</label>
-        <button className={`btn ${showF || nF ? 'soft' : ''}`} onClick={() => setShowF(!showF)} aria-expanded={showF}>Filtros{nF ? ` (${nF})` : ''} {showF ? '▴' : '▾'}</button>
       </div>
 
-      {showF && (
-        <div className="panel panel-pad pf">
-          <div className="pf-grid">
-            <div className="pf-field">
-              <span className="pf-label">Antigüedad (años trabajados)</span>
-              <div className="row">
-                <input className="input pf-num" type="number" min="0" step="1" placeholder="desde" value={f.senMin} onChange={(e) => setFF({ senMin: e.target.value })} aria-label="Antigüedad desde (años)" />
-                <span className="muted small">a</span>
-                <input className="input pf-num" type="number" min="0" step="1" placeholder="hasta" value={f.senMax} onChange={(e) => setFF({ senMax: e.target.value })} aria-label="Antigüedad hasta (años)" />
-              </div>
-              <div className="row pf-quick">
-                {[['Menos de 1', '', '1'], ['1 a 5', '1', '5'], ['5 a 10', '5', '10'], ['10 o más', '10', '']].map(([l, a, b]) => (
-                  <button key={l} className={`chip ${f.senMin === a && f.senMax === b ? 'on' : ''}`} onClick={() => setFF(f.senMin === a && f.senMax === b ? { senMin: '', senMax: '' } : { senMin: a, senMax: b })}>{l}</button>
-                ))}
-              </div>
-            </div>
-            <div className="pf-field">
-              <span className="pf-label">Fecha de ingreso</span>
-              <div className="row">
-                <input className="input" type="date" value={f.hireFrom} onChange={(e) => setFF({ hireFrom: e.target.value })} aria-label="Ingreso desde" />
-                <span className="muted small">a</span>
-                <input className="input" type="date" value={f.hireTo} onChange={(e) => setFF({ hireTo: e.target.value })} aria-label="Ingreso hasta" />
-              </div>
-            </div>
-            <label className="pf-field">
-              <span className="pf-label">Establecimiento</span>
-              <select className="input" value={f.est} onChange={(e) => setFF({ est: e.target.value })}>
-                <option value="">Todos</option>
-                {ests.map((id) => <option key={id} value={id}>{estName(id)}</option>)}
-              </select>
-            </label>
-            <label className="pf-field">
-              <span className="pf-label">Grupo de vacaciones</span>
-              <select className="input" value={f.group} onChange={(e) => setFF({ group: e.target.value })}>
-                <option value="">Todos</option>
-                <option value="__none">Sin grupo</option>
-                {(state.vacGroups || []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-              </select>
-            </label>
-            <label className="pf-field">
-              <span className="pf-label">Ordenar por</span>
-              <select className="input" value={f.sort} onChange={(e) => setFF({ sort: e.target.value })}>
-                <option value="nombre">Apellido</option>
-                <option value="antiguedad">Antigüedad (mayor primero)</option>
-                <option value="puesto">Puesto</option>
-                <option value="legajo">Legajo</option>
-              </select>
-            </label>
+      <div className="fbar">
+        <FPill label="Antigüedad" value={(f.senMin !== '' || f.senMax !== '') && (f.senMin !== '' && f.senMax !== '' ? `${f.senMin}–${f.senMax} años` : f.senMin !== '' ? `${f.senMin}+ años` : `menos de ${f.senMax} años`)} onClear={() => setFF({ senMin: '', senMax: '' })}>
+          <div className="fpop-list">
+            {[['Menos de 1 año', '', '1'], ['1 a 5 años', '1', '5'], ['5 a 10 años', '5', '10'], ['10 años o más', '10', '']].map(([l, a, b]) => (
+              <button key={l} className={f.senMin === a && f.senMax === b ? 'on' : ''} onClick={() => setFF({ senMin: a, senMax: b })}>{l}</button>
+            ))}
           </div>
-          <div className="pf-field">
-            <span className="pf-label">Puestos {f.pos.length ? <button className="linkish" onClick={() => setFF({ pos: [] })}>quitar ({f.pos.length})</button> : <span className="muted">· tocá uno o varios</span>}</span>
-            <div className="pf-chips">
-              {positions.map(([p, label, n]) => (
-                <button key={p} className={`chip ${f.pos.includes(p) ? 'on' : ''}`} aria-pressed={f.pos.includes(p)} onClick={() => setFF({ pos: f.pos.includes(p) ? f.pos.filter((x) => x !== p) : [...f.pos, p] })}>{label} <span className="muted">{n}</span></button>
-              ))}
-            </div>
+          <div className="fpop-range">
+            <input className="input" type="number" min="0" placeholder="Desde" value={f.senMin} onChange={(e) => setFF({ senMin: e.target.value })} aria-label="Antigüedad desde (años)" />
+            <span>–</span>
+            <input className="input" type="number" min="0" placeholder="Hasta" value={f.senMax} onChange={(e) => setFF({ senMax: e.target.value })} aria-label="Antigüedad hasta (años)" />
+            <span className="muted small">años</span>
           </div>
-          <div className="row pf-foot">
-            <span className="small muted">{list.length} {list.length === 1 ? 'persona' : 'personas'}</span>
-            <span className="grow" />
-            {nF > 0 && <button className="btn ghost" onClick={() => setF({ ...NOF, sort: f.sort })}>Limpiar filtros</button>}
+        </FPill>
+        <FPill label="Puesto" value={f.pos.length > 0 && (f.pos.length === 1 ? posLabel[f.pos[0]] : `${f.pos.length} puestos`)} onClear={() => setFF({ pos: [] })} wide>
+          <div className="fpop-list scroll">
+            {positions.map(([p, label, n]) => (
+              <label key={p} className={f.pos.includes(p) ? 'on' : ''}>
+                <input type="checkbox" checked={f.pos.includes(p)} onChange={() => setFF({ pos: f.pos.includes(p) ? f.pos.filter((x) => x !== p) : [...f.pos, p] })} />
+                <span>{label}</span><em>{n}</em>
+              </label>
+            ))}
           </div>
-        </div>
-      )}
+        </FPill>
+        <FPill label="Ingreso" value={(f.hireFrom || f.hireTo) && `${f.hireFrom ? fmtDate(f.hireFrom) : '…'} – ${f.hireTo ? fmtDate(f.hireTo) : 'hoy'}`} onClear={() => setFF({ hireFrom: '', hireTo: '' })}>
+          <div className="fpop-dates">
+            <label><span>Desde</span><input className="input" type="date" value={f.hireFrom} onChange={(e) => setFF({ hireFrom: e.target.value })} /></label>
+            <label><span>Hasta</span><input className="input" type="date" value={f.hireTo} onChange={(e) => setFF({ hireTo: e.target.value })} /></label>
+          </div>
+        </FPill>
+        <FPill label="Lugar" value={f.est && estName(f.est)} onClear={() => setFF({ est: '' })}>
+          <div className="fpop-list scroll">
+            {ests.map((id) => <button key={id} className={f.est === id ? 'on' : ''} onClick={() => setFF({ est: id })}>{estName(id)}</button>)}
+          </div>
+        </FPill>
+        <FPill label="Grupo" value={f.group && (f.group === '__none' ? 'Sin grupo' : groupName[f.group])} onClear={() => setFF({ group: '' })}>
+          <div className="fpop-list scroll">
+            <button className={f.group === '__none' ? 'on' : ''} onClick={() => setFF({ group: '__none' })}>Sin grupo</button>
+            {(state.vacGroups || []).map((g) => <button key={g.id} className={f.group === g.id ? 'on' : ''} onClick={() => setFF({ group: g.id })}>{g.name}</button>)}
+          </div>
+        </FPill>
+        {nF > 0 && <button className="fbar-clear" onClick={() => setF({ ...NOF, sort: f.sort })}>Limpiar</button>}
+        <span className="grow" />
+        <span className="fbar-count">{list.length} {list.length === 1 ? 'persona' : 'personas'}</span>
+        <label className="fbar-sort">
+          <span>Ordenar</span>
+          <select value={f.sort} onChange={(e) => setFF({ sort: e.target.value })}>
+            <option value="nombre">Apellido</option>
+            <option value="antiguedad">Antigüedad</option>
+            <option value="puesto">Puesto</option>
+            <option value="legajo">Legajo</option>
+          </select>
+        </label>
+      </div>
 
       {sel.size > 0 && (
         <div className="panel panel-pad row bulkbar">
@@ -336,6 +325,37 @@ export default function Personal() {
       {detail && <EmployeeDrawer legajo={detail} onClose={() => setDetail(null)} />}
       {adding && <AddPerson onClose={() => setAdding(false)} onCreated={(l) => { setAdding(false); setDetail(l); }} />}
     </>
+  );
+}
+
+/** Filtro compacto: una pastilla que abre un desplegable. Activa, muestra el valor y una ✕ para quitarlo. */
+function FPill({ label, value, onClear, wide, children }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef();
+  const pop = useRef();
+  const phone = typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches;
+  useEffect(() => {
+    if (!open) return;
+    const close = (e) => { if (!ref.current?.contains(e.target) && !pop.current?.contains(e.target)) setOpen(false); };
+    const esc = (e) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', close); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  return (
+    <div className={`fpill ${value ? 'active' : ''} ${open ? 'open' : ''}`} ref={ref}>
+      <button className="fpill-btn" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {value ? <><span className="fpill-k">{label}</span><span className="fpill-v">{value}</span></> : <>{label}<span className="fpill-caret">▾</span></>}
+      </button>
+      {value && <button className="fpill-x" onClick={onClear} aria-label={`Quitar filtro ${label}`}>×</button>}
+      {open && !phone && <div ref={pop} className={`fpop ${wide ? 'wide' : ''}`}>{children}</div>}
+      {open && phone && createPortal(
+        <div className="fsheet-scrim">
+          <div ref={pop} className="fpop fsheet" role="dialog" aria-label={label}>
+            <div className="fsheet-head"><b>{label}</b><button onClick={() => setOpen(false)}>Listo</button></div>
+            {children}
+          </div>
+        </div>, document.body)}
+    </div>
   );
 }
 
