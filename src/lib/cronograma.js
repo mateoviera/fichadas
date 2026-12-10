@@ -25,7 +25,8 @@ export const cronStart = (state, cron) => cron?.start || state?.settings?.cronoS
 export const cronWeek = (state, cron, dk) => weekNo(dk, cronStart(state, cron));
 /** Desde qué día Fichadas usa ese cronograma ('' = siempre). Antes, cada persona se controla con el horario de su ficha. */
 export const cronFrom = (state, cron) => state?.settings?.cronoVigencia?.[cron?.id] || '';
-const vigente = (state, cron, dk) => { const f = cronFrom(state, cron); return !f || dk >= f; };
+/** 'no' = el cronograma no se usa en Fichadas (cada persona sigue con el horario de su ficha). */
+const vigente = (state, cron, dk) => { const f = cronFrom(state, cron); return f !== 'no' && (!f || dk >= f); };
 export const tLabel = (t) => (t ? `${t.replace(/\b22 a 6\b/, '22 a 06')} h` : 'Horario a confirmar');
 export const tRank = (t) => { const i = TORDER.indexOf(t); return i < 0 ? 99 : i; };
 
@@ -54,7 +55,12 @@ export function rowOwner(r) {
   r.c.forEach((c) => { if (isObj(c)) n[c.l] = (n[c.l] || 0) + 1; });
   return Object.keys(n).sort((a, b) => n[b] - n[a])[0] || '';
 }
-export const rowHours = (r) => r.c.filter((c) => c && c !== 'F').length * 8;
+/** Tramos de un horario en minutos desde las 0 h del día ([inicio, fin), fin puede pasar de 1440). */
+const spans = (t) => parseShift(t).map((b) => { const a = +b.start.slice(0, 2) * 60 + +b.start.slice(3); let e = +b.end.slice(0, 2) * 60 + +b.end.slice(3); if (e <= a) e += 1440; return [a, e]; });
+/** ¿Se pisan dos horarios del mismo día? Sin horario se toma como que sí (no se sabe). */
+export const overlaps = (t1, t2) => { const a = spans(t1), b = spans(t2); if (!a.length || !b.length) return true; return a.some(([x, y]) => b.some(([u, v]) => x < v && u < y)); };
+/** Horas de la fila en la semana, según el horario de cada día (8 h si no tiene horario). */
+export const rowHours = (r) => Math.round(r.c.reduce((a, c) => a + (!c || c === 'F' ? 0 : shiftMinutes((c && c.t) || r.t) || 480), 0) / 6) / 10;
 
 /* ---------------- Armado de un día ---------------- */
 
@@ -76,7 +82,7 @@ function baseDay(state, cron, dk) {
       if (!c.l) continue; // fila sin persona asignada
       if (gone(state, c.l, dk)) { needs.push({ key: r.id, t: r.t, forL: c.l, why: 'baja' }); continue; }
       if (c.to && c.to !== cron.id) { needs.push({ key: r.id, t: r.t, forL: c.l, why: 'away', to: c.to }); continue; }
-      people.push({ key: r.id, l: c.l, t: r.t, kind: 'fijo' });
+      people.push({ key: r.id, l: c.l, t: c.t || r.t, kind: 'fijo' }); // el día puede tener su propio horario
     } else if (c !== 'F' && !(c.to && c.to !== cron.id) && !gone(state, c.l, dk)) {
       covers.push({ key: r.id, l: c.l, t: c.t || null, kind: r.k, from: null, for: c.for || null });
     }

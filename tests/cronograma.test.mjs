@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { weekNo, parseShift, cronDay, cronoSchedules, autoPlan, baseCoverage, recommendFor } from '../src/lib/cronograma.js';
+import { weekNo, parseShift, cronDay, cronoSchedules, autoPlan, baseCoverage, recommendFor, overlaps, rowHours } from '../src/lib/cronograma.js';
 import { analyzeEmployee } from '../src/lib/engine.js';
 import { toTs } from '../src/lib/time.js';
 
@@ -99,4 +99,18 @@ test('armado automático: el franquero se asigna al franco y lo que sobra queda 
   assert.deepEqual(fq[0], { l: '2', t: '6 a 14', for: '1' }); // lunes: franco de Ana
   assert.deepEqual(fq[6], { l: '2', t: '6 a 14', for: '1' }); // domingo: franco de Ana
   assert.equal(fq[1].t, null); // martes sin francos: a disposición
+});
+
+test('cronograma: horario a elección por día, horas reales y superposición', () => {
+  const s = base();
+  s.cronos[0].weeks[1][0].c[1] = { l: '1', t: '8:30 a 12:30 y 16 a 18' };
+  const sch = cronoSchedules(s, '2026-12-01', '2026-12-01');
+  assert.deepEqual(sch.get('1').byDate['2026-12-01'].map((b) => [b.start, b.end]), [['08:30', '12:30'], ['16:00', '18:00']]);
+  assert.equal(rowHours(s.cronos[0].weeks[1][0]), 4 * 8 + 6);
+  assert.equal(overlaps('8 a 12', '13 a 17'), false);
+  assert.equal(overlaps('8 a 12', '11:30 a 14'), true);
+  assert.equal(overlaps('22 a 6', '5 a 9'), false); // la noche termina al otro día
+  // no usar en Fichadas
+  s.settings.cronoVigencia = { A: 'no' };
+  assert.equal(cronoSchedules(s, '2026-12-01', '2026-12-01').size, 0);
 });

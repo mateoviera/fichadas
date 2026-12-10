@@ -6,14 +6,16 @@ import EmployeeDrawer from './EmployeeDrawer.jsx';
 import { todayKey, addDays } from '../lib/time.js';
 import {
   baseCoverage, SHIFTS, MOTIVOS, CUENTA, dow, mondayOf, weekNo, tLabel, cronDay, huecos, bajasEn, busyOn,
-  francosAll, franqueros, weekHours, tRank, cronStart, cronWeek, novLine, novDate, isFq, rowOwner, rowHours, placesOn, recommendFor, cronFrom,
+  francosAll, franqueros, weekHours, tRank, cronStart, cronWeek, novLine, novDate, isFq, rowOwner, rowHours, placesOn, recommendFor, cronFrom, overlaps, parseShift,
 } from '../lib/cronograma.js';
 
 /** Otras celdas donde esa persona figura el mismo día (doble carga). */
 const clashes = (state, cron, r, d, dk) => {
   const c = r.c[d];
   if (!c || c === 'F' || !c.l) return [];
-  return placesOn(state, c.l, dk).filter((p) => !(p.cron.id === cron.id && p.row.id === r.id));
+  const t = c.t || (isFq(r) ? null : r.t);
+  // Trabajar en dos lugares el mismo día en horarios distintos está bien: solo avisa si se pisan.
+  return placesOn(state, c.l, dk).filter((p) => !(p.cron.id === cron.id && p.row.id === r.id) && overlaps(t, p.t));
 };
 /**
  * Resuelve una doble carga: la persona trabaja en `dest` (cronograma + fila de destino) y sale desde `orig`.
@@ -235,7 +237,7 @@ function WeekGrid({ state, cron, days, today, name, setSheet, openDay }) {
     const open = (key) => () => setSheet({ kind: 'menu', cron: cron.id, date: d, key });
     if (!isFq(r) && need?.by) return <td key={di}><button className={`cell franco ${tc}`} onClick={open(need.by.key)}><b>FRANCO</b><span>cubre {short(need.by.l)}</span></button></td>;
     if (!it) return <td key={di}><div className="cell empty" /></td>;
-    const sub = it.state === 'hueco' ? `${short(it.l)} · ${it.absent}` : it.state === 'cub' ? `por ${short(it.l)}` : isFq(r) ? (it.covering ? `a ${short(it.covering.forL)} · ${tLabel(it.t)}` : tLabel(it.t)) : it.swap ? '⇄ cambio' : it.extras.length ? `+${it.extras[0].h} h` : '';
+    const sub = it.state === 'hueco' ? `${short(it.l)} · ${it.absent}` : it.state === 'cub' ? `por ${short(it.l)}` : isFq(r) ? (it.covering ? `a ${short(it.covering.forL)} · ${tLabel(it.t)}` : tLabel(it.t)) : it.swap ? '⇄ cambio' : it.extras.length ? `+${it.extras[0].h} h` : it.t !== r.t ? tLabel(it.t) : '';
     return <td key={di}><button className={`cell ${it.state === 'ok' ? '' : it.state} ${it.from || (c && c.to) ? 'green' : ''} ${tc}`} onClick={open(it.key)} title={name(it.worker || it.l)}><b>{it.state === 'hueco' ? 'SIN CUBRIR' : short(it.worker)}</b><span>{sub}</span></button></td>;
   };
   const incoming = dds.map((dd) => dd.items.filter((x) => x.key.includes('/')));
@@ -315,7 +317,7 @@ function Editor(props) {
       if (c === 'F') {
         const need = cov.needs.find((n) => n.key === r.id);
         cls = need?.by ? 'efr' : 'efr nocover'; main = 'Franco'; sub = need?.by ? `cubre ${short(need.by.l)}` : 'sin cubrir';
-      } else if (c && typeof c === 'object') { cls = c.to ? 'go' : 'on'; main = c.to ? 'Otro lugar' : 'Trabaja'; sub = c.to ? cronName(c.to) : ''; }
+      } else if (c && typeof c === 'object') { cls = c.to ? 'go' : 'on'; main = c.to ? 'Otro lugar' : 'Trabaja'; sub = c.to ? cronName(c.to) : c.t ? tLabel(c.t) : ''; }
     } else if (c === 'F') { cls = 'efr'; main = 'Franco'; }
     else if (c && typeof c === 'object') {
       let who = null;
@@ -350,9 +352,10 @@ function Editor(props) {
             <input className="input" list="crono-cats" value={cron.cat || ''} placeholder="Ej.: Enfermería, HDD" onChange={(e) => save((c) => { c.cat = e.target.value; })} onBlur={(e) => save((c) => { c.cat = e.target.value.trim(); })} />
             <datalist id="crono-cats">{cats.map((k) => <option key={k} value={k} />)}</datalist>
           </label>
-          <label className="field" title="Desde este día Fichadas controla a estas personas con el cronograma. Antes, con el horario de su ficha. Vacío: siempre."><span>Vigente desde (Fichadas)</span>
-            <input type="date" className="input" value={cronFrom(state, cron)} onChange={(e) => setSettings({ cronoVigencia: { ...(state.settings.cronoVigencia || {}), [cron.id]: e.target.value } })} />
-          </label>
+          <div className="field" title="Desde este día Fichadas controla a estas personas con el cronograma. Antes, con el horario de su ficha. Vacío: siempre."><span>Vigente desde (Fichadas)</span>
+            <input type="date" className="input" disabled={cronFrom(state, cron) === 'no'} value={cronFrom(state, cron) === 'no' ? '' : cronFrom(state, cron)} onChange={(e) => setSettings({ cronoVigencia: { ...(state.settings.cronoVigencia || {}), [cron.id]: e.target.value } })} />
+            <label className="small row" style={{ gap: 6 }} title="Si está apagado, Fichadas controla a estas personas con el horario de su ficha"><input type="checkbox" checked={cronFrom(state, cron) !== 'no'} onChange={(e) => setSettings({ cronoVigencia: { ...(state.settings.cronoVigencia || {}), [cron.id]: e.target.checked ? props.today : 'no' } })} /> Usar en Fichadas</label>
+          </div>
           <label className="field"><span>Semana 1 empezó el lunes</span>
             <input type="date" className="input" value={start} onChange={(e) => e.target.value && save((c) => { c.start = mondayOf(e.target.value); })} />
           </label>
@@ -435,6 +438,42 @@ function DayPick({ value, onChange }) {
     <div className="cr-daypick" role="group" aria-label="Días de franco">
       {DN.map((n, d) => <button key={d} type="button" className="chip" aria-pressed={value.includes(d)} onClick={() => toggle(d)}>{n}</button>)}
       <small className="muted">{value.length ? `${value.length} ${value.length === 1 ? 'franco' : 'francos'} · trabaja ${7 - value.length} días` : 'Sin francos'}</small>
+    </div>
+  );
+}
+
+/** «08:30» → «8:30»; «08:00» → «8». */
+const hmShort = (v) => { const [h, m] = v.split(':'); return `${Number(h)}${m && m !== '00' ? ':' + m : ''}`; };
+/** Horarios de la lista o uno a elección (uno o más tramos, ej. 8:30 a 12:30 y 16 a 20). */
+function ShiftPick({ value, onChange, list = SHIFTS, presets = true }) {
+  const custom = !!value && !list.includes(value);
+  const [open, setOpen] = useState(custom || !presets);
+  const [segs, setSegs] = useState(() => { const t = custom ? parseShift(value) : []; return t.length ? t.map((b) => [b.start, b.end]) : [['08:00', '16:00']]; });
+  const emit = (ss) => { setSegs(ss); const ok = ss.filter(([a, b]) => a && b); if (ok.length) onChange(ok.map(([a, b]) => `${hmShort(a)} a ${hmShort(b)}`).join(' y ')); };
+  const setSeg = (i, j, v) => emit(segs.map((x, k) => (k === i ? (j ? [x[0], v] : [v, x[1]]) : x)));
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      {presets && <div className="cr-opts">
+        {list.map((o) => <button key={o} type="button" className="chip" style={{ width: 'auto', padding: '0 12px' }} aria-pressed={value === o && !open} onClick={() => { setOpen(false); onChange(o); }}>{o}</button>)}
+        <button type="button" className="chip" style={{ width: 'auto', padding: '0 12px' }} aria-pressed={open} onClick={() => { setOpen(true); emit(segs); }}>Otro horario…</button>
+      </div>}
+      {open && (
+        <div className="cr-range">
+          {segs.map(([a, b], i) => (
+            <div key={i} className="row" style={{ gap: 6 }}>
+              <span className="muted small">{i ? 'y de' : 'De'}</span>
+              <input type="time" className="input" value={a} onChange={(e) => setSeg(i, 0, e.target.value)} aria-label="Desde" />
+              <span className="muted small">a</span>
+              <input type="time" className="input" value={b} onChange={(e) => setSeg(i, 1, e.target.value)} aria-label="Hasta" />
+              {i > 0 && <button type="button" className="btn sm ghost" onClick={() => emit(segs.filter((_, k) => k !== i))} aria-label="Quitar tramo">✕</button>}
+            </div>
+          ))}
+          <div className="row">
+            {segs.length < 3 && <button type="button" className="btn sm ghost" onClick={() => setSegs([...segs, ['', '']])}>+ Otro tramo el mismo día</button>}
+            <span className="muted small">Queda: <b>{value && !list.includes(value) ? tLabel(value) : '—'}</b></span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -583,6 +622,8 @@ function Sheet(props) {
           {clashBox}
           <p className="muted small">{tLabel(r.t)} · {c.name}</p>
           {opt('work', 'Trabaja', tLabel(r.t))}
+          {opt({ t: f.ct || (cur && cur.t) || '' , custom: true }, 'Trabaja en otro horario', f.ct || (cur && cur.t) ? tLabel(f.ct || cur.t) : 'Solo ese día, elegís el rango')}
+          {f.v?.custom && <ShiftPick presets={false} value={f.ct || (cur && cur.t) || ''} onChange={(v) => set({ ct: v, v: { t: v, custom: true } })} />}
           {opt('F', 'Franco', need?.by ? `Lo cubre ${name(need.by.l)}` : 'Queda sin cubrir si no elegís a nadie')}
           {opt(null, 'Sin turno ese día', 'No hay que cubrir nada')}
           {f.v === 'F' && <>
@@ -598,7 +639,7 @@ function Sheet(props) {
       foot = <button className="btn primary" disabled={f.v === undefined} onClick={() => {
         const all = clone(cronos);
         const cc = all.find((k) => k.id === c.id), rr = cc.weeks[sheet.wk][sheet.ri];
-        rr.c[d] = f.v === 'work' ? { l } : f.v === 'F' ? 'F' : null;
+        rr.c[d] = f.v === 'work' ? { l } : f.v === 'F' ? 'F' : f.v && f.v.custom ? (f.v.t && f.v.t !== r.t ? { l, t: f.v.t } : { l }) : null;
         if (f.v === 'F' && f.fq) {
           // Quien lo cubría deja de tener asignado este franco (sigue trabajando, a disposición).
           if (need?.by) {
@@ -629,13 +670,15 @@ function Sheet(props) {
           {others.map(coverOpt)}
           <div className="cr-lbl">Otro</div>
           {SHIFTS.slice(0, 3).map((t) => opt({ t, for: null, to: null }, `A disposición · ${tLabel(t)}`, 'Trabaja ese horario sin cubrir a nadie en particular'))}
+          {opt({ t: f.ct || '', for: null, to: null, custom: true }, 'A disposición · otro horario', f.ct ? tLabel(f.ct) : 'Elegís el rango')}
+          {f.v?.custom && <ShiftPick presets={false} value={f.ct} onChange={(v) => set({ ct: v, v: { t: v, for: null, to: null, custom: true } })} />}
           {opt(null, 'Sin turno ese día', '')}
         </div>
       );
       foot = <button className="btn primary" disabled={f.v === undefined} onClick={() => {
         editRows((cc) => {
           const rr = cc.weeks[sheet.wk][sheet.ri];
-          rr.c[d] = f.v === 'F' ? 'F' : f.v === null ? null : { l, t: f.v.t, ...(f.v.for ? { for: f.v.for } : {}), ...(f.v.to ? { to: f.v.to } : {}) };
+          rr.c[d] = f.v === 'F' ? 'F' : f.v === null ? null : { l, ...(f.v.t ? { t: f.v.t } : {}), ...(f.v.for ? { for: f.v.for } : {}), ...(f.v.to ? { to: f.v.to } : {}) };
         });
         toast('Guardado'); close();
       }}>Confirmar</button>;
@@ -679,7 +722,7 @@ function Sheet(props) {
         toast(`${name(l)} y ${name(b)} intercambiados`); close();
       }}>Intercambiar</button>;
     } else if (sheet.kind === 'etime') {
-      body = <Opts list={SHIFTS} value={f.t || r.t} onChange={(v) => set({ t: v })} />;
+      body = <ShiftPick value={f.t || r.t} onChange={(v) => set({ t: v })} />;
       foot = <button className="btn primary" onClick={() => { editRows((cc) => each(cc, (y) => { if (!isFq(y)) y.t = f.t || r.t; })); toast('Horario actualizado'); close(); }}>Guardar horario</button>;
     } else if (sheet.kind === 'emove') {
       body = <Opts list={cronos.filter((k) => k.id !== c.id).map((k) => k.name)} value={f.to} onChange={(v) => set({ to: v })} />;
@@ -709,7 +752,7 @@ function Sheet(props) {
     body = (
       <div className="stack">
         <Opts list={['Turno fijo', 'Franquero']} value={k} onChange={(v) => set({ k: v })} />
-        {k === 'Turno fijo' && <><div className="cr-lbl">Horario</div><Opts list={SHIFTS} value={f.t} onChange={(v) => set({ t: v })} /></>}
+        {k === 'Turno fijo' && <><div className="cr-lbl">Horario</div><ShiftPick value={f.t} onChange={(v) => set({ t: v })} /></>}
         <div className="cr-lbl">Persona</div><PersonPicker state={state} date={props.today} value={f.who} onPick={(w) => set({ who: w })} />
         {[1, 2].map((w) => <div key={w}><div className="cr-lbl">Francos Semana {w} <span className="muted">· tocá cada día de franco</span></div><DayPick value={f['fr' + w] || []} onChange={(v) => set({ ['fr' + w]: v })} /></div>)}
         {f.who && (() => {
