@@ -6,7 +6,7 @@ import EmployeeDrawer from './EmployeeDrawer.jsx';
 import { todayKey, addDays } from '../lib/time.js';
 import {
   baseCoverage, SHIFTS, MOTIVOS, CUENTA, dow, mondayOf, weekNo, tLabel, cronDay, huecos, bajasEn, busyOn,
-  francosAll, franqueros, weekHours, tRank, cronStart, cronWeek, novLine, novDate, isFq, rowOwner, rowHours, placesOn, recommendFor, cronFrom, overlaps, parseShift,
+  francosAll, franqueros, weekHours, tRank, cronStart, cronWeek, novLine, novDate, isFq, rowOwner, rowHours, placesOn, recommendFor, cronFrom, overlaps, parseShift, isWeekly,
 } from '../lib/cronograma.js';
 
 /** Otras celdas donde esa persona figura el mismo día (doble carga). */
@@ -71,6 +71,8 @@ export default function Cronogramas() {
   // Mientras se edita, el cronograma elegido sigue a la vista aunque se le cambie la categoría.
   const cron = shown.find((c) => c.id === ci) || (edit && cronos.find((c) => c.id === ci)) || shown[0] || cronos[0];
   const start = cronStart(state, cron);
+  const weekly = isWeekly(state, cron);
+  const wkTxt = weekly ? 'Horario semanal' : `Semana ${weekNo(day, start)}`;
   const mon = mondayOf(day);
   const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(mon, i));
   const name = (l) => state.employees[l]?.name || (l ? `Leg. ${l}` : '');
@@ -98,7 +100,7 @@ export default function Cronogramas() {
       <div className="page-head">
         <div>
           <h2>Cronogramas</h2>
-          <p>Semana {weekNo(day, start)} · {dm(days[0])} al {dm(days[6])}. Tocá un turno para cubrirlo, cambiarlo o dejar constancia.</p>
+          <p>{wkTxt} · {dm(days[0])} al {dm(days[6])}. Tocá un turno para cubrirlo, cambiarlo o dejar constancia.</p>
         </div>
         <div className="row">
           {wide && !editing && <div className="seg" role="group" aria-label="Vista">{[['dia', 'Día'], ['semana', 'Semana']].map(([k, l]) => <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div>}
@@ -143,7 +145,7 @@ export default function Cronogramas() {
             <div className="cr-week cr-weeknav panel">
               <button className="btn sm ghost" onClick={() => setDay(addDays(day, -7))} aria-label="Semana anterior">‹</button>
               <div className="cr-weeklbl">
-                <b>Semana {weekNo(day, start)}</b><span className="muted">{dm(days[0])} al {dm(days[6])}</span>
+                <b>{wkTxt}</b><span className="muted">{dm(days[0])} al {dm(days[6])}</span>
                 {(() => { const n = days.reduce((a, d) => a + huecos(state, cron, d), 0); return n > 0 && <span className="pill bad">{n} sin cubrir</span>; })()}
                 {!days.includes(today) && <button className="btn sm soft" onClick={() => setDay(today)}>Ir a esta semana</button>}
               </div>
@@ -244,7 +246,7 @@ function WeekGrid({ state, cron, days, today, name, setSheet, openDay }) {
   return (
     <div className="panel table-wrap">
       <table className="cr-grid">
-        <thead><tr><th className="rowh">Turno · Semana {wk}</th>{days.map((d) => <th key={d} className={d === today ? 'today' : ''}><button className="cr-thday" onClick={() => openDay(d)} title="Ver este día">{DN[dow(d)]} {dm(d)}</button></th>)}<th className="hs">Hs</th></tr></thead>
+        <thead><tr><th className="rowh">{isWeekly(state, cron) ? 'Turno' : `Turno · Semana ${wk}`}</th>{days.map((d) => <th key={d} className={d === today ? 'today' : ''}><button className="cr-thday" onClick={() => openDay(d)} title="Ver este día">{DN[dow(d)]} {dm(d)}</button></th>)}<th className="hs">Hs</th></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} className={isFq(r) ? 'fqrow' : ''}>
@@ -296,16 +298,18 @@ function Constancias({ state, days, name, cronName, toast }) {
 
 function Editor(props) {
   const { state, cron, cronos, cats, name, cronName, setSheet, start, toast } = props;
-  const [wk, setWk] = useState(1);
+  const weekly = isWeekly(state, cron);
+  const [wk0, setWk] = useState(1);
+  const wk = weekly ? 1 : wk0;
   const rows = cron.weeks?.[wk] || [];
   const save = (fn) => { const c = clone(cron); fn(c); saveCrono(c); };
   // Un día de referencia de esa semana del ciclo, para saber quién cubre cada franco.
-  const dateFor = (d) => { let m = mondayOf(props.today); if (weekNo(m, start) !== wk) m = addDays(m, 7); return addDays(m, d); };
+  const dateFor = (d) => { let m = mondayOf(props.today); if (!weekly && weekNo(m, start) !== wk) m = addDays(m, 7); return addDays(m, d); };
   const covs = [0, 1, 2, 3, 4, 5, 6].map((d) => baseCoverage(state, cron, dateFor(d)));
   // Qué semana tiene cada uno de los otros cronogramas en estas mismas fechas.
-  const align = [1, 2].map((w) => [w, cronos.filter((k) => k.id !== cron.id && cronWeek(state, k, dateFor(0)) === w).map((k) => k.name)]).filter(([, ns]) => ns.length);
+  const align = weekly ? [] : [1, 2].map((w) => [w, cronos.filter((k) => k.id !== cron.id && !isWeekly(state, k) && cronWeek(state, k, dateFor(0)) === w).map((k) => k.name)]).filter(([, ns]) => ns.length);
   // Días con doble carga, en las dos semanas del ciclo.
-  const nClash = [1, 2].reduce((s, w) => {
+  const nClash = (weekly ? [1] : [1, 2]).reduce((s, w) => {
     let m = mondayOf(props.today); if (weekNo(m, start) !== w) m = addDays(m, 7);
     return s + (cron.weeks?.[w] || []).reduce((a, r) => a + [0, 1, 2, 3, 4, 5, 6].filter((d) => clashes(state, cron, r, d, addDays(m, d)).length).length, 0);
   }, 0);
@@ -356,6 +360,7 @@ function Editor(props) {
             <input type="date" className="input" disabled={cronFrom(state, cron) === 'no'} value={cronFrom(state, cron) === 'no' ? '' : cronFrom(state, cron)} onChange={(e) => setSettings({ cronoVigencia: { ...(state.settings.cronoVigencia || {}), [cron.id]: e.target.value } })} />
             <label className="small row" style={{ gap: 6 }} title="Si está apagado, Fichadas controla a estas personas con el horario de su ficha"><input type="checkbox" checked={cronFrom(state, cron) !== 'no'} onChange={(e) => setSettings({ cronoVigencia: { ...(state.settings.cronoVigencia || {}), [cron.id]: e.target.checked ? props.today : 'no' } })} /> Usar en Fichadas</label>
           </div>
+          {!weekly && <>
           <label className="field"><span>Semana 1 empezó el lunes</span>
             <input type="date" className="input" value={start} onChange={(e) => e.target.value && save((c) => { c.start = mondayOf(e.target.value); })} />
           </label>
@@ -364,6 +369,8 @@ function Editor(props) {
           <span className="muted small" title="Semana del calendario que corresponde a la que estás editando">{dm(dateFor(0))} al {dm(dateFor(6))}</span>
           <button className="btn sm" onClick={() => { save((c) => { c.weeks[wk === 1 ? 2 : 1] = clone(c.weeks[wk] || []); }); toast(`Semana ${wk} copiada a la otra`); }}>Copiar a Semana {wk === 1 ? 2 : 1}</button>
           <button className="btn sm" title="Lo cargado en Semana 1 pasa a Semana 2 y al revés. Las fechas de cada semana no cambian." onClick={() => { save((c) => { const a = c.weeks[1] || []; c.weeks[1] = c.weeks[2] || []; c.weeks[2] = a; }); toast('Semana 1 y 2 invertidas'); }}>Invertir Semana 1 y 2</button>
+          </>}
+          <label className="small row" style={{ gap: 6 }} title="Para horarios fijos (profesionales, talleristas): una sola semana que se repite"><input type="checkbox" checked={weekly} onChange={(e) => { const v = { ...(state.settings.cronoSemanal || {}) }; if (e.target.checked) { v[cron.id] = true; save((c) => { c.weeks[2] = clone(c.weeks[1] || []); }); } else delete v[cron.id]; setSettings({ cronoSemanal: v }); }} /> Horario fijo semanal (sin Semana 1 y 2)</label>
         </div>
         {align.length > 0 && (
           <div className="cr-align small">
@@ -604,7 +611,7 @@ function Sheet(props) {
         })}
       </div>
     );
-    title = `${l ? name(l) : 'Sin asignar'} · ${DNL[d]} (Semana ${sheet.wk})`;
+    title = `${l ? name(l) : 'Sin asignar'} · ${DNL[d]}${isWeekly(state, c) ? '' : ` (Semana ${sheet.wk})`}`;
     const pick = (v) => set({ v });
     const opt = (v, label, sub, cls = '') => <button key={label} className={`cr-person ${cls}`} aria-pressed={JSON.stringify(f.v) === JSON.stringify(v)} onClick={() => pick(v)}><span>{label}{sub && <small>{sub}</small>}</span></button>;
     if (!isFq(r)) {
@@ -630,7 +637,7 @@ function Sheet(props) {
             <div className="cr-lbl">¿Quién lo cubre? <span className="muted">· si no elegís a nadie, queda sin cubrir</span></div>
             <div className="cr-people">
               {need?.by && <button className="cr-person" aria-pressed={!f.fq} onClick={() => set({ fq: undefined })}><Avatar emp={{ legajo: need.by.l, name: name(need.by.l) }} size={28} title="" /><span>{name(need.by.l)}<small>Lo cubre ahora · dejarlo así</small></span></button>}
-              {cands.map((x, i) => <button key={fqId(x)} className={`cr-person ${i === 0 && x.score >= 7 ? 'rec' : ''}`} aria-pressed={f.fq === fqId(x)} onClick={() => set({ fq: fqId(x) })}><Avatar emp={{ legajo: x.l, name: name(x.l) }} size={28} title="" /><span>{name(x.l)}{i === 0 && x.score >= 7 && <em className="rec-tag">Recomendado</em>}<small>Franquero de {x.cron.name}{wkOf(x.cron) !== sheet.wk ? ` (su Semana ${wkOf(x.cron)})` : ''} · {x.for ? `ahora cubre a ${name(x.for)}` : x.why}</small></span></button>)}
+              {cands.map((x, i) => <button key={fqId(x)} className={`cr-person ${i === 0 && x.score >= 7 ? 'rec' : ''}`} aria-pressed={f.fq === fqId(x)} onClick={() => set({ fq: fqId(x) })}><Avatar emp={{ legajo: x.l, name: name(x.l) }} size={28} title="" /><span>{name(x.l)}{i === 0 && x.score >= 7 && <em className="rec-tag">Recomendado</em>}<small>Franquero de {x.cron.name}{!isWeekly(state, x.cron) && !isWeekly(state, c) && wkOf(x.cron) !== sheet.wk ? ` (su Semana ${wkOf(x.cron)})` : ''} · {x.for ? `ahora cubre a ${name(x.for)}` : x.why}</small></span></button>)}
               <button className="cr-person" aria-pressed={f.fq === 'none' || (!need?.by && !f.fq)} onClick={() => set({ fq: 'none' })}><span className="avatar cr-empty" style={{ '--av': '28px' }}>?</span><span>Nadie<small>Queda sin cubrir</small></span></button>
             </div>
           </>}
@@ -658,7 +665,7 @@ function Sheet(props) {
       // Si ya lo cubre otro sin estar indicado, elegirlo acá lo deja asignado a esta persona.
       const others = cronos.filter((k) => k.id !== c.id).flatMap((k) => baseCoverage(state, k, sheet.date).needs.filter((n) => n.why === 'franco').map((n) => ({ n, k })))
         .sort((a, b) => (a.n.by ? 1 : 0) - (b.n.by ? 1 : 0) || (a.n.by?.l === l ? -1 : 0) - (b.n.by?.l === l ? -1 : 0));
-      const coverOpt = ({ n, k }) => opt({ t: n.t, for: n.forL, to: k.id === c.id ? null : k.id }, `Cubre a ${name(n.forL)}`, `${tLabel(n.t)} · ${k.name}${k.id !== c.id && cronWeek(state, k, sheet.date) !== sheet.wk ? ` (su Semana ${cronWeek(state, k, sheet.date)})` : ''}${n.by && n.by.l !== l ? ` · hoy lo cubre ${name(n.by.l)}` : n.by ? ' · ya lo cubre' : ' · sin cubrir'}`, k.id === c.id ? '' : 'green');
+      const coverOpt = ({ n, k }) => opt({ t: n.t, for: n.forL, to: k.id === c.id ? null : k.id }, `Cubre a ${name(n.forL)}`, `${tLabel(n.t)} · ${k.name}${k.id !== c.id && !isWeekly(state, k) && !isWeekly(state, c) && cronWeek(state, k, sheet.date) !== sheet.wk ? ` (su Semana ${cronWeek(state, k, sheet.date)})` : ''}${n.by && n.by.l !== l ? ` · hoy lo cubre ${name(n.by.l)}` : n.by ? ' · ya lo cubre' : ' · sin cubrir'}`, k.id === c.id ? '' : 'green');
       body = (
         <div className="stack">
           {clashBox}
@@ -703,7 +710,7 @@ function Sheet(props) {
     title = l ? name(l) : 'Turno sin asignar';
     if (sheet.kind === 'emenu') {
       const A = (k, ic, t, sub, cls = '') => <button className={`cr-act ${cls}`} onClick={() => go(k)}><span className="cr-ic">{ic}</span><span><b>{t}</b><small>{sub}</small></span></button>;
-      body = <div className="stack" style={{ gap: 8 }}><p className="muted small">{isFq(r) ? r.label || 'Franquero' : tLabel(r.t)} · {c.name}. Los cambios valen para Semana 1 y 2.</p>
+      body = <div className="stack" style={{ gap: 8 }}><p className="muted small">{isFq(r) ? r.label || 'Franquero' : tLabel(r.t)} · {c.name}.{isWeekly(state, c) ? '' : ' Los cambios valen para Semana 1 y 2.'}</p>
         {A('eperson', '👤', l ? 'Cambiar persona' : 'Asignar persona', 'Quien elijas hace este turno completo')}
         {l && A('eswap', '⇄', 'Intercambiar con otra persona', 'Se cruzan los turnos completos')}
         {!isFq(r) && A('etime', '🕘', 'Mover a otro horario', 'Pasa todo el turno a otro horario')}
@@ -737,9 +744,9 @@ function Sheet(props) {
       // Días de franco actuales de cada semana, para arrancar desde ahí.
       const cur = (w) => { const y = (c.weeks[w] || []).find(sameRow); return y ? y.c.flatMap((z, dd) => (z === 'F' ? [dd] : [])) : []; };
       const fr = (w) => f['fr' + w] ?? cur(w);
-      body = <div className="stack"><p className="muted small">Tocá cada día que tiene franco. Los demás días trabaja.</p>{[1, 2].map((w) => <div key={w}><div className="cr-lbl">Semana {w}</div><DayPick value={fr(w)} onChange={(v) => set({ ['fr' + w]: v })} /></div>)}</div>;
+      body = <div className="stack"><p className="muted small">Tocá cada día que tiene franco. Los demás días trabaja.</p>{(isWeekly(state, c) ? [1] : [1, 2]).map((w) => <div key={w}><div className="cr-lbl">{isWeekly(state, c) ? 'Días' : `Semana ${w}`}</div><DayPick value={fr(w)} onChange={(v) => set({ ['fr' + w]: v })} /></div>)}</div>;
       foot = <button className="btn primary" onClick={() => {
-        editRows((cc) => [1, 2].forEach((w) => { const days = fr(w); (cc.weeks[w] || []).forEach((y) => { if (sameRow(y)) y.c = y.c.map((z, dd) => (days.includes(dd) ? 'F' : z && typeof z === 'object' ? z : l ? { l } : null)); }); }));
+        editRows((cc) => [1, 2].forEach((w) => { const days = fr(isWeekly(state, c) ? 1 : w); (cc.weeks[w] || []).forEach((y) => { if (sameRow(y)) y.c = y.c.map((z, dd) => (days.includes(dd) ? 'F' : z && typeof z === 'object' ? z : l ? { l } : null)); }); }));
         toast('Francos aplicados'); close();
       }}>Aplicar francos</button>;
     } else {
@@ -754,7 +761,7 @@ function Sheet(props) {
         <Opts list={['Turno fijo', 'Franquero']} value={k} onChange={(v) => set({ k: v })} />
         {k === 'Turno fijo' && <><div className="cr-lbl">Horario</div><ShiftPick value={f.t} onChange={(v) => set({ t: v })} /></>}
         <div className="cr-lbl">Persona</div><PersonPicker state={state} date={props.today} value={f.who} onPick={(w) => set({ who: w })} />
-        {[1, 2].map((w) => <div key={w}><div className="cr-lbl">Francos Semana {w} <span className="muted">· tocá cada día de franco</span></div><DayPick value={f['fr' + w] || []} onChange={(v) => set({ ['fr' + w]: v })} /></div>)}
+        {(isWeekly(state, c) ? [1] : [1, 2]).map((w) => <div key={w}><div className="cr-lbl">{isWeekly(state, c) ? 'Días que no trabaja' : `Francos Semana ${w}`} <span className="muted">· tocá cada día</span></div><DayPick value={f['fr' + w] || []} onChange={(v) => set({ ['fr' + w]: v })} /></div>)}
         {f.who && (() => {
           // ¿Esa persona ya trabaja esos días en otro cronograma?
           const st = cronStart(state, c), hits = [];
@@ -771,7 +778,7 @@ function Sheet(props) {
     );
     foot = <button className="btn primary" disabled={!f.who || (k === 'Turno fijo' && !f.t)} onClick={() => {
       const kind = k === 'Franquero' ? 'franquero' : 'fijo', id = newId();
-      editRows((cc) => [1, 2].forEach((w) => { const fr = f['fr' + w] || []; cc.weeks[w] = [...(cc.weeks[w] || []), { id, k: kind, label: kind === 'fijo' ? null : 'Franquero', t: kind === 'fijo' ? f.t : null, c: [0, 1, 2, 3, 4, 5, 6].map((dd) => (fr.includes(dd) ? 'F' : { l: f.who })) }]; }));
+      editRows((cc) => [1, 2].forEach((w) => { const fr = f['fr' + (isWeekly(state, c) ? 1 : w)] || []; cc.weeks[w] = [...(cc.weeks[w] || []), { id, k: kind, label: kind === 'fijo' ? null : 'Franquero', t: kind === 'fijo' ? f.t : null, c: [0, 1, 2, 3, 4, 5, 6].map((dd) => (fr.includes(dd) ? 'F' : { l: f.who })) }]; }));
       toast(`${name(f.who)} ya está en ${c.name}`); close();
     }}>Agregar</button>;
   } else if (sheet.kind === 'cnuevo') {
@@ -784,6 +791,8 @@ function Sheet(props) {
         {cats.length > 0 && <Opts list={cats} value={f.cat ?? catF} onChange={(v) => set({ cat: v })} />}
         <input className="input" list="crono-cats-new" value={f.cat ?? catF} onChange={(e) => set({ cat: e.target.value })} placeholder={cats.length ? 'O escribí una nueva' : 'Ej.: Enfermería, HDD'} />
         <datalist id="crono-cats-new">{cats.map((k) => <option key={k} value={k} />)}</datalist>
+        <div className="cr-lbl">Tipo</div>
+        <Opts list={['Rotativo (Semana 1 y 2)', 'Horario fijo semanal']} value={f.tipo || 'Rotativo (Semana 1 y 2)'} onChange={(v) => set({ tipo: v })} />
         <div className="cr-lbl">¿Cómo arrancar?</div>
         <Opts list={['Turnos 6 a 14, 14 a 22, 22 a 06 y franquero', 'Vacío', ...(cronos.length ? ['Copiar de otro'] : [])]} value={f.base} onChange={(v) => set({ base: v })} />
         {f.base === 'Copiar de otro' && <><Opts list={cronos.map((k) => k.name)} value={f.from} onChange={(v) => set({ from: v })} /><label className="row small"><input type="checkbox" checked={!!f.people} onChange={(e) => set({ people: e.target.checked })} /> Copiar también las personas</label></>}
@@ -799,7 +808,7 @@ function Sheet(props) {
       const id = newId();
       saveCrono({ id, name: f.name.trim(), est: '', cat: (f.cat ?? catF ?? '').trim(), weeks });
       // Rige en Fichadas desde hoy: los días anteriores siguen con el horario de la ficha.
-      setSettings({ cronoVigencia: { ...(state.settings.cronoVigencia || {}), [id]: props.today } });
+      setSettings({ cronoVigencia: { ...(state.settings.cronoVigencia || {}), [id]: props.today }, ...(f.tipo === 'Horario fijo semanal' ? { cronoSemanal: { ...(state.settings.cronoSemanal || {}), [id]: true } } : {}) });
       setCi(id);
       toast(`Cronograma «${f.name.trim()}» creado`); close();
     }}>Crear cronograma</button>;

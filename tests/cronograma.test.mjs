@@ -114,3 +114,11 @@ test('cronograma: horario a elección por día, horas reales y superposición', 
   s.settings.cronoVigencia = { A: 'no' };
   assert.equal(cronoSchedules(s, '2026-12-01', '2026-12-01').size, 0);
 });
+
+test('cronograma semanal: siempre usa la misma semana', () => {
+  const s = base();
+  s.cronos[0].weeks[2] = [];
+  s.settings.cronoSemanal = { A: true };
+  // 07/12 sería Semana 2 (vacía); al ser semanal usa la única semana cargada
+  assert.ok(cronDay(s, s.cronos[0], '2026-12-08').items.some((x) => x.worker === '1'));
+});

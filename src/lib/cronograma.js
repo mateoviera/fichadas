@@ -21,8 +21,10 @@ export function weekNo(dk, start = DEFAULT_CYCLE_START) {
 }
 /** Lunes en que empezó la Semana 1 de ese cronograma (cada establecimiento tiene el suyo). */
 export const cronStart = (state, cron) => cron?.start || state?.settings?.cronoStart || DEFAULT_CYCLE_START;
-/** Semana 1 o 2 de ese cronograma en una fecha. */
-export const cronWeek = (state, cron, dk) => weekNo(dk, cronStart(state, cron));
+/** Cronograma de horario fijo (profesionales, talleristas): una sola semana que se repite, sin Semana 1 y 2. */
+export const isWeekly = (state, cron) => !!state?.settings?.cronoSemanal?.[cron?.id];
+/** Semana 1 o 2 de ese cronograma en una fecha (los semanales siempre usan la 1). */
+export const cronWeek = (state, cron, dk) => (isWeekly(state, cron) ? 1 : weekNo(dk, cronStart(state, cron)));
 /** Desde qué día Fichadas usa ese cronograma ('' = siempre). Antes, cada persona se controla con el horario de su ficha. */
 export const cronFrom = (state, cron) => state?.settings?.cronoVigencia?.[cron?.id] || '';
 /** 'no' = el cronograma no se usa en Fichadas (cada persona sigue con el horario de su ficha). */
