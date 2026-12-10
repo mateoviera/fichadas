@@ -51,11 +51,17 @@ export default function Personal() {
   const all = Object.values(state.employees);
   const counts = { activos: all.filter((e) => !e.exitDate || e.exitDate > today).length, baja: all.filter((e) => e.exitDate && e.exitDate <= today).length };
   const inStatus = (e) => statusF === 'todos' || (statusF === 'baja' ? e.exitDate && e.exitDate <= today : !e.exitDate || e.exitDate > today);
+  // Puestos agrupados sin distinguir mayúsculas ni tildes ("Cocina Y Limpieza" = "Cocina y Limpieza").
+  const posKey = (e) => (e.position || '(sin puesto)').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const positions = useMemo(() => {
     const c = {};
-    for (const e of all) if (inStatus(e)) { const k = e.position || '(sin puesto)'; c[k] = (c[k] || 0) + 1; }
-    return Object.entries(c).sort((a, b) => a[0].localeCompare(b[0], 'es'));
+    for (const e of all) if (inStatus(e)) {
+      const k = posKey(e); const x = (c[k] ||= { n: 0, names: {} });
+      x.n++; const nm = e.position || '(sin puesto)'; x.names[nm] = (x.names[nm] || 0) + 1;
+    }
+    return Object.entries(c).map(([k, x]) => [k, Object.entries(x.names).sort((a, b) => b[1] - a[1])[0][0], x.n]).sort((a, b) => a[1].localeCompare(b[1], 'es'));
   }, [state.employees, statusF, today]);
+  const posLabel = Object.fromEntries(positions.map(([k, l]) => [k, l]));
   const years = (e) => { const x = seniority(e.hireDate); return x ? x.totalMonths / 12 : null; };
   const nF = (f.senMin !== '' || f.senMax !== '' ? 1 : 0) + (f.hireFrom || f.hireTo ? 1 : 0) + (f.pos.length ? 1 : 0) + (f.est ? 1 : 0) + (f.group ? 1 : 0);
 
@@ -78,7 +84,7 @@ export default function Personal() {
       .filter((e) => !onlyNoSch || !e.scheduleId)
       .filter((e) => { if (lo === null && hi === null) return true; const y = years(e); return y !== null && (lo === null || y >= lo) && (hi === null || y < hi); })
       .filter((e) => (!f.hireFrom || (e.hireDate && e.hireDate >= f.hireFrom)) && (!f.hireTo || (e.hireDate && e.hireDate <= f.hireTo)))
-      .filter((e) => !pos.size || pos.has(e.position || '(sin puesto)'))
+      .filter((e) => !pos.size || pos.has(posKey(e)))
       .filter((e) => !f.est || estsOf.get(e.legajo)?.has(f.est))
       .filter((e) => !f.group || (f.group === '__none' ? !e.vacGroup : e.vacGroup === f.group))
       .sort(sorters[f.sort] || byName);
@@ -91,14 +97,14 @@ export default function Personal() {
     sector && `Sector: ${sector}`,
     (f.senMin !== '' || f.senMax !== '') && `Antigüedad: ${f.senMin !== '' ? `desde ${f.senMin}` : ''}${f.senMin !== '' && f.senMax !== '' ? ' ' : ''}${f.senMax !== '' ? `hasta ${f.senMax}` : ''} años`,
     (f.hireFrom || f.hireTo) && `Ingreso: ${f.hireFrom ? `desde ${fmtDate(f.hireFrom)}` : ''}${f.hireFrom && f.hireTo ? ' ' : ''}${f.hireTo ? `hasta ${fmtDate(f.hireTo)}` : ''}`,
-    f.pos.length && `Puesto: ${f.pos.join(', ')}`,
+    f.pos.length && `Puesto: ${f.pos.map((k) => posLabel[k] || k).join(', ')}`,
     f.est && `Establecimiento: ${estName(f.est)}`,
     f.group && `Grupo: ${f.group === '__none' ? 'sin grupo' : groupName[f.group] || ''}`,
     onlyNoSch && 'Sin horario',
     q.trim() && `Búsqueda: «${q.trim()}»`,
     sel.size && `${sel.size} seleccionadas`,
   ].filter(Boolean).join(' · ');
-  const byPos = Object.entries(printList.reduce((a, e) => { const k = e.position || '(sin puesto)'; a[k] = (a[k] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es'));
+  const byPos = Object.entries(printList.reduce((a, e) => { const k = posLabel[posKey(e)] || e.position || '(sin puesto)'; a[k] = (a[k] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es'));
 
   const allSel = list.length > 0 && list.every((e) => sel.has(e.legajo));
   const toggle = (l) => setSel((s) => { const n = new Set(s); n.has(l) ? n.delete(l) : n.add(l); return n; });
@@ -228,8 +234,8 @@ export default function Personal() {
           <div className="pf-field">
             <span className="pf-label">Puestos {f.pos.length ? <button className="linkish" onClick={() => setFF({ pos: [] })}>quitar ({f.pos.length})</button> : <span className="muted">· tocá uno o varios</span>}</span>
             <div className="pf-chips">
-              {positions.map(([p, n]) => (
-                <button key={p} className={`chip ${f.pos.includes(p) ? 'on' : ''}`} aria-pressed={f.pos.includes(p)} onClick={() => setFF({ pos: f.pos.includes(p) ? f.pos.filter((x) => x !== p) : [...f.pos, p] })}>{p} <span className="muted">{n}</span></button>
+              {positions.map(([p, label, n]) => (
+                <button key={p} className={`chip ${f.pos.includes(p) ? 'on' : ''}`} aria-pressed={f.pos.includes(p)} onClick={() => setFF({ pos: f.pos.includes(p) ? f.pos.filter((x) => x !== p) : [...f.pos, p] })}>{label} <span className="muted">{n}</span></button>
               ))}
             </div>
           </div>
