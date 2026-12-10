@@ -668,6 +668,15 @@ function Sheet(props) {
           {opt('work', 'Trabaja', tLabel(r.t))}
           {opt({ t: f.ct || (cur && cur.t) || '' , custom: true }, 'Trabaja en otro horario', f.ct || (cur && cur.t) ? tLabel(f.ct || cur.t) : 'Solo ese día, elegís el rango')}
           {f.v?.custom && <ShiftPick presets={false} value={f.ct || (cur && cur.t) || ''} onChange={(v) => set({ ct: v, v: { t: v, custom: true } })} />}
+          {(f.v === 'work' || f.v?.custom) && (() => {
+            const alt = f.alt !== undefined ? f.alt : (cur && cur.alt) || '';
+            return (
+              <div className="stack" style={{ gap: 6 }}>
+                <label className="row small"><input type="checkbox" checked={!!alt} onChange={(e) => set({ alt: e.target.checked ? sheet.date : '' })} />Cada 15 días (semana por medio)</label>
+                {alt && <label className="row small muted">Le toca la semana del <input type="date" className="input" style={{ width: 'auto' }} value={alt} onChange={(e) => e.target.value && set({ alt: e.target.value })} /></label>}
+              </div>
+            );
+          })()}
           {opt('F', 'Franco', need?.by ? `Lo cubre ${name(need.by.l)}` : 'Queda sin cubrir si no elegís a nadie')}
           {opt(null, 'Sin turno ese día', 'No hay que cubrir nada')}
           {f.v === 'F' && <>
@@ -684,6 +693,8 @@ function Sheet(props) {
         const all = clone(cronos);
         const cc = all.find((k) => k.id === c.id), rr = cc.weeks[sheet.wk][sheet.ri];
         rr.c[d] = f.v === 'work' ? { l } : f.v === 'F' ? 'F' : f.v && f.v.custom ? (f.v.t && f.v.t !== r.t ? { l, t: f.v.t } : { l }) : null;
+        const alt = f.alt !== undefined ? f.alt : (cur && cur.alt) || '';
+        if (rr.c[d] && typeof rr.c[d] === 'object' && alt) rr.c[d].alt = alt;
         if (f.v === 'F' && f.fq) {
           // Quien lo cubría deja de tener asignado este franco (sigue trabajando, a disposición).
           if (need?.by) {

@@ -27,7 +27,7 @@ export function blockText(b, estName) {
   const off = endOffset(b);
   const end = off === 0 ? b.end : `${b.end} ${off === 1 ? '(día sig.)' : '(+2 días)'}`;
   const est = estName && b.est ? ` en ${estName(b.est)}` : '';
-  return `${b.start}–${end}${est}`;
+  return `${b.start}–${end}${est}${b.every === 2 ? ' (cada 15 días)' : ''}`;
 }
 
 /** Lista de renglones legibles de un horario. */
@@ -102,15 +102,15 @@ export function scheduleWhatsapp(sch, person, estName) {
     } else {
       const groups = new Map();
       for (const b of bs) {
-        const key = ORDER.filter((d) => (b.days || []).includes(d)).join(',');
-        if (!key) continue;
+        const key = ORDER.filter((d) => (b.days || []).includes(d)).join(',') + (b.every === 2 ? `|${b.from}` : '');
+        if (!key.split('|')[0]) continue;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(b);
       }
-      const first = (k) => ORDER.indexOf(Number(k.split(',')[0]));
+      const first = (k) => ORDER.indexOf(Number(k.split(/[,|]/)[0]));
       for (const [key, g] of [...groups].sort((x, y) => first(x[0]) - first(y[0]))) {
         const sorted = [...g].sort((x, y) => x.start.localeCompare(y.start));
-        lines.push(`${daysLong(key.split(',').map(Number))} ${sorted.map(range).join(' y ')}`);
+        lines.push(`${daysLong(key.split('|')[0].split(',').map(Number))} ${sorted.map(range).join(' y ')}${g[0].every === 2 ? ' (cada 15 días)' : ''}`);
       }
     }
     if (!lines.length) continue;

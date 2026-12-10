@@ -68,3 +68,13 @@ export function todayKey() {
   const n = new Date();
   return dateKey(toTs(n.getFullYear(), n.getMonth() + 1, n.getDate()));
 }
+
+/**
+ * Para turnos «cada 15 días»: true si la semana de `dk` es la misma (o par de semanas) que la de `anchor`.
+ * Las semanas empiezan el lunes.
+ */
+export function altWeekOn(dk, anchor) {
+  const mon = (k) => addDays(k, -((weekday(k) + 6) % 7));
+  const weeks = Math.round((keyToTs(mon(dk)) - keyToTs(mon(anchor))) / (7 * DAY));
+  return weeks % 2 === 0;
+}

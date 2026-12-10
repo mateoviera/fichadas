@@ -1,4 +1,4 @@
-import { MIN, DAY, dateKey, keyToTs, addDays, weekday, hmToMin, eachDay, fmtTime } from './time.js';
+import { MIN, DAY, dateKey, keyToTs, addDays, weekday, hmToMin, eachDay, fmtTime, altWeekOn } from './time.js';
 
 export const FRANCO_COMP = 'Franco compensatorio';
 const FULL_SHIFT = 480; // a partir de cuántos minutos de más se cuenta como un turno completo
@@ -76,6 +76,7 @@ function instancesForDay(schedule, dk) {
   blocks.forEach((b, idx) => {
     const days = schedule.type === 'rotativo' || schedule.type === 'cronograma' ? [0, 1, 2, 3, 4, 5, 6] : b.days || [];
     if (!days.includes(wd)) return;
+    if (b.every === 2 && b.from && !altWeekOn(dk, b.from)) return; // cada 15 días: semana por medio
     const sMin = hmToMin(b.start);
     const dur = blockDuration(b);
     if (sMin == null || !dur) return;

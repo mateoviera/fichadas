@@ -122,3 +122,28 @@ test('cronograma semanal: siempre usa la misma semana', () => {
   // 07/12 sería Semana 2 (vacía); al ser semanal usa la única semana cargada
   assert.ok(cronDay(s, s.cronos[0], '2026-12-08').items.some((x) => x.worker === '1'));
 });
+
+test('cada 15 días: guardia de fin de semana por medio (ficha y cronograma)', async () => {
+  const { altWeekOn } = await import('../src/lib/time.js');
+  assert.equal(altWeekOn('2026-12-11', '2026-12-11'), true);
+  assert.equal(altWeekOn('2026-12-18', '2026-12-11'), false);
+  assert.equal(altWeekOn('2026-12-25', '2026-12-11'), true);
+  assert.equal(altWeekOn('2026-12-04', '2026-12-11'), false);
+  // Cronograma semanal: Behotas el viernes 22 a 22 semana por medio, Pérez la otra.
+  const s = base();
+  s.cronos = [{ id: 'G', name: 'Guardia', est: '', weeks: { 1: [
+    { id: 'g1', k: 'fijo', t: '22 a 22', c: [null, null, null, null, { l: '1', alt: '2026-12-11' }, null, null] },
+    { id: 'g2', k: 'fijo', t: '22 a 22', c: [null, null, null, null, { l: '3', alt: '2026-12-18' }, null, null] },
+  ], 2: [] } }];
+  s.settings.cronoSemanal = { G: true };
+  const who = (dk) => cronDay(s, s.cronos[0], dk).items.map((x) => x.worker);
+  assert.deepEqual(who('2026-12-11'), ['1']);
+  assert.deepEqual(who('2026-12-18'), ['3']);
+  assert.deepEqual(who('2026-12-25'), ['1']);
+  // Ficha: bloque cada 15 días.
+  const sch = { id: 'x', type: 'fijo', blocks: [{ days: [5], start: '22:00', end: '22:00', endDays: 1, every: 2, from: '2026-12-11' }] };
+  const res = analyzeEmployee({ punches: [], schedule: sch, from: '2026-12-07', to: '2026-12-27' });
+  const rows = Array.isArray(res) ? res : res.rows;
+  const shifts = rows.filter((x) => x.inst).map((x) => x.date);
+  assert.deepEqual(shifts, ['2026-12-11', '2026-12-25']);
+});

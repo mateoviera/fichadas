@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useStore, saveSchedule, newSchedule, deleteSchedule } from '../lib/store.js';
 import { blockDuration, endOffset } from '../lib/engine.js';
-import { fmtDuration, WEEKDAYS_LETTER, hmToMin } from '../lib/time.js';
+import { fmtDuration, WEEKDAYS_LETTER, hmToMin, todayKey } from '../lib/time.js';
 import { ConfirmButton, EstSelect, TimeInput } from '../components/ui.jsx';
 
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -109,7 +109,7 @@ export function ScheduleCard({ s, used, establishments, isNew }) {
     const last = s.blocks[s.blocks.length - 1];
     set({ blocks: s.blocks.concat(s.type === 'rotativo' ? { start: last?.end || '06:00', end: '14:00', est: '' } : { days: last?.days || [1, 2, 3, 4, 5], start: '08:00', end: '12:00', est: '' }) });
   };
-  const weekly = s.type === 'fijo' ? s.blocks.reduce((a, b) => a + blockDuration(b) * (b.days || []).length, 0) : 0;
+  const weekly = s.type === 'fijo' ? s.blocks.reduce((a, b) => a + (blockDuration(b) * (b.days || []).length) / (b.every === 2 ? 2 : 1), 0) : 0;
 
   return (
     <div className={`panel ${isNew ? 'panel-new' : ''}`}>
@@ -160,6 +160,13 @@ export function ScheduleCard({ s, used, establishments, isNew }) {
                 <option value={1}>egreso al día siguiente</option>
                 <option value={2}>egreso a los 2 días (48 h)</option>
               </select>
+              {s.type === 'fijo' && (
+                <select id={`bw-${s.id}-${i}`} className="input" style={{ width: 'auto' }} value={b.every === 2 ? 'alt' : 'all'} onChange={(e) => setBlock(i, e.target.value === 'alt' ? { every: 2, from: b.from || todayKey() } : { every: undefined, from: undefined })} aria-label="Frecuencia">
+                  <option value="all">todas las semanas</option>
+                  <option value="alt">cada 15 días</option>
+                </select>
+              )}
+              {b.every === 2 && <label className="muted small" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>le toca la semana del <input type="date" className="input" style={{ width: 'auto' }} value={b.from || ''} onChange={(e) => e.target.value && setBlock(i, { from: e.target.value })} /></label>}
               <span className="spacer" />
               <EstSelect id={`bx-${s.id}-${i}`} establishments={establishments} value={b.est || ''} onChange={(v) => setBlock(i, { est: v })} allLabel="Cualquier establecimiento" />
               <button className="btn sm ghost danger" onClick={() => set({ blocks: s.blocks.filter((_, j) => j !== i) })} disabled={s.blocks.length === 1} aria-label="Quitar bloque">Quitar</button>

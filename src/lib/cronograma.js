@@ -1,7 +1,7 @@
 // Cronogramas por establecimiento: ciclo de Semana 1 / Semana 2, turnos fijos, franqueros que cubren francos
 // (también en otros establecimientos) y novedades del día (coberturas, cambios, ausencias, horas extra, notas).
 // Código puro: lo usan la sección Cronogramas, Fichadas (como horario de cada persona) y los tests.
-import { addDays, weekday, keyToTs, DAY, eachDay } from './time.js';
+import { addDays, weekday, keyToTs, DAY, eachDay, altWeekOn } from './time.js';
 import { isFullDay } from './personal.js';
 
 export const DEFAULT_CYCLE_START = '2026-11-30'; // lunes de una Semana 1 (se puede cambiar en Ajustes del cronograma)
@@ -78,6 +78,7 @@ function baseDay(state, cron, dk) {
   for (const r of rows) {
     const c = r.c[d];
     if (!c) continue;
+    if (isObj(c) && c.alt && !altWeekOn(dk, c.alt)) continue; // cada 15 días: esta semana no le toca
     const owner = rowOwner(r);
     if (!isFq(r)) {
       if (c === 'F') { if (owner && !gone(state, owner, dk)) needs.push({ key: r.id, t: r.t, forL: owner, why: 'franco' }); continue; }
