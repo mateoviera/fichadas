@@ -36,6 +36,8 @@ function goFrom(cronos, orig, dest) {
 const DN = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const DNL = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 const dm = (k) => `${Number(k.slice(8))}/${Number(k.slice(5, 7))}`;
+/** 150 → «2 h 30», 120 → «2 h». */
+const hLabel = (min) => (min ? `${Math.floor(min / 60)} h${min % 60 ? ` ${String(min % 60).padStart(2, '0')}` : ''}` : '');
 const tShort = (t) => ({ '6 a 14': 'M', '14 a 22': 'T', '22 a 6': 'N', '9 a 13 y 17 a 21': 'C', '8 a 16': 'D' })[t] || '?';
 const clone = (o) => JSON.parse(JSON.stringify(o));
 /** Categorías en uso (Enfermería, HDD…), ordenadas. */
@@ -96,6 +98,8 @@ export default function Cronogramas() {
   }
 
   const editing = edit && wide;
+  // «Horas» existe solo en los cronogramas de horario fijo (Profesionales, Talleristas).
+  const v = view === 'horas' && !weekly ? 'dia' : view;
   return (
     <>
       <div className="page-head">
@@ -105,7 +109,7 @@ export default function Cronogramas() {
         </div>
       </div>
       <div className="cr-toolbar">
-        {!editing && <div className="seg" role="group" aria-label="Vista">{[['dia', 'Día'], ['semana', 'Semana']].map(([k, l]) => <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div>}
+        {!editing && <div className="seg" role="group" aria-label="Vista">{[['dia', 'Día'], ['semana', 'Semana'], ...(weekly ? [['horas', 'Horas']] : [])].map(([k, l]) => <button key={k} aria-pressed={v === k} onClick={() => setView(k)}>{l}</button>)}</div>}
         {!editing && <button className="btn primary" onClick={() => setSheet({ kind: 'rapida', date: day, cron: cron.id })}><Icon name="plus" size={15} />Novedad</button>}
         <span className="spacer" />
         {wide && <button className={`btn ${editing ? 'primary' : 'soft'}`} onClick={() => { setCi(cron.id); setEdit(!edit); }}>{editing ? 'Listo' : '✎ Editar cronograma'}</button>}
@@ -143,7 +147,7 @@ export default function Cronogramas() {
 
       {editing ? <Editor {...ctx} start={start} /> : (
         <>
-          {view === 'semana' ? (
+          {v === 'semana' ? (
             // En la vista semanal no se elige un día: solo se cambia de semana.
             <div className="cr-week cr-weeknav panel">
               <button className="btn sm ghost" onClick={() => setDay(addDays(day, -7))} aria-label="Semana anterior">‹</button>
@@ -166,7 +170,7 @@ export default function Cronogramas() {
           </div>
           )}
           <div className="cr-main">
-            <div className="stack">{view === 'semana' ? (wide ? <WeekGrid {...ctx} /> : <WeekList {...ctx} />) : <DayView {...ctx} />}</div>
+            <div className="stack">{v === 'semana' ? (wide ? <WeekGrid {...ctx} /> : <WeekList {...ctx} />) : v === 'horas' ? <HoursView {...ctx} /> : <DayView {...ctx} />}</div>
             <Constancias {...ctx} />
           </div>
         </>
@@ -264,18 +268,30 @@ function SlotCard({ x, name, cronName, hours, onClick }) {
 
 function WeekGrid({ state, cron, days, today, name, setSheet, openDay }) {
   const wk = cronWeek(state, cron, days[0]);
-  const rows = ordered(cron.weeks?.[wk] || []).map((x) => x.r);
+  // Horario fijo (Profesionales, Talleristas): una fila por persona, ordenadas por nombre, y el horario escrito en cada día.
+  const fixed = isWeekly(state, cron);
+  const rows = fixed
+    ? [...(cron.weeks?.[wk] || [])].sort((a, b) => isFq(a) - isFq(b) || name(rowOwner(a)).localeCompare(name(rowOwner(b)), 'es'))
+    : ordered(cron.weeks?.[wk] || []).map((x) => x.r);
   const dds = days.map((d) => cronDay(state, cron, d));
   const short = (l) => { const w = name(l).split(' '); return w.length > 1 ? `${w[0]} ${w[1][0]}.` : name(l); };
   const cell = (r, di) => {
     const d = days[di], dd = dds[di], c = r.c[dow(d)], tc = d === today ? 'todaycol' : '';
-    if (!c) return <td key={di}><div className="cell empty" /></td>;
+    if (!c) return <td key={di}><div className={`cell empty ${fixed ? 'none' : ''}`}>{fixed ? '—' : ''}</div></td>;
     if (isFq(r) && c === 'F') return <td key={di}><div className={`cell franco ${tc}`}><b>FRANCO</b></div></td>;
     const it = dd.items.find((x) => x.key === r.id);
     const need = dd.needs.find((n) => n.key === r.id);
     const open = (key) => () => setSheet({ kind: 'menu', cron: cron.id, date: d, key });
     if (!isFq(r) && need?.by) return <td key={di}><button className={`cell franco ${tc}`} onClick={open(need.by.key)}><b>FRANCO</b><span>cubre {short(need.by.l)}</span></button></td>;
-    if (!it) return <td key={di}><div className="cell empty" /></td>;
+    if (!it) return <td key={di}><div className={`cell empty ${fixed ? 'none' : ''}`}>{fixed ? '—' : ''}</div></td>;
+    if (fixed && !isFq(r) && it.state === 'ok' && !it.swap && it.worker === rowOwner(r)) {
+      // Lo trabaja la misma persona: horario completo y horas del día.
+      return <td key={di}><button className={`cell own ${it.from || (c && c.to) ? 'green' : ''} ${tc}`} onClick={open(it.key)} title={name(it.worker)}><b>{tLabel(it.t).replace(/ h$/, '')}</b><span>{hLabel(shiftMinutes(it.t))}{it.extras.length ? ` · +${it.extras[0].h} h` : ''}</span></button></td>;
+    }
+    if (fixed && !isFq(r) && it.state === 'hueco' && it.kind !== 'need' && it.absent) {
+      // Horario fijo: el motivo primero (vacaciones, enfermedad…) y que queda sin cubrir.
+      return <td key={di}><button className={`cell hueco ${tc}`} onClick={open(it.key)} title={`${name(it.l)} · ${it.absent}`}><b>{it.absent}</b><span>sin cubrir · {tLabel(it.t).replace(/ h$/, '')}</span></button></td>;
+    }
     const sub = it.state === 'hueco' ? `${short(it.l)} · ${it.absent}` : it.state === 'cub' ? `por ${short(it.l)}` : isFq(r) ? (it.covering ? `a ${short(it.covering.forL)} · ${tLabel(it.t)}` : tLabel(it.t)) : it.swap ? '⇄ cambio' : it.extras.length ? `+${it.extras[0].h} h` : it.t !== r.t ? tLabel(it.t) : '';
     return <td key={di}><button className={`cell ${it.state === 'ok' ? '' : it.state} ${it.from || (c && c.to) ? 'green' : ''} ${tc}`} onClick={open(it.key)} title={name(it.worker || it.l)}><b>{it.state === 'hueco' ? 'SIN CUBRIR' : short(it.worker)}</b><span>{sub}</span></button></td>;
   };
@@ -283,23 +299,82 @@ function WeekGrid({ state, cron, days, today, name, setSheet, openDay }) {
   return (
     <div className="panel table-wrap">
       <table className="cr-grid">
-        <thead><tr><th className="rowh">{isWeekly(state, cron) ? 'Turno' : `Turno · Semana ${wk}`}</th>{days.map((d) => <th key={d} className={d === today ? 'today' : ''}><button className="cr-thday" onClick={() => openDay(d)} title="Ver este día">{DN[dow(d)]} {dm(d)}</button></th>)}<th className="hs">Hs</th></tr></thead>
+        <thead><tr><th className={`rowh ${fixed ? 'person' : ''}`}>{fixed ? 'Persona' : `Turno · Semana ${wk}`}</th>{days.map((d) => <th key={d} className={d === today ? 'today' : ''}><button className="cr-thday" onClick={() => openDay(d)} title="Ver este día">{DN[dow(d)]} {dm(d)}</button></th>)}{!fixed && <th className="hs">Hs</th>}</tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} className={isFq(r) ? 'fqrow' : ''}>
-              <th className="rowh"><b>{isFq(r) ? r.label || 'Franquero' : tLabel(r.t)}</b>{isFq(r) ? '' : name(rowOwner(r))}</th>
+              {fixed && !isFq(r)
+                ? <th className="rowh person"><b>{name(rowOwner(r))}</b>{[state.employees[rowOwner(r)]?.position, `${String(rowHours(r)).replace('.', ',')} h por semana`].filter(Boolean).join(' · ')}</th>
+                : <th className="rowh"><b>{isFq(r) ? r.label || 'Franquero' : tLabel(r.t)}</b>{isFq(r) ? '' : name(rowOwner(r))}</th>}
               {days.map((_, di) => cell(r, di))}
-              <td className="hs">{rowHours(r)}</td>
+              {!fixed && <td className="hs">{rowHours(r)}</td>}
             </tr>
           ))}
           {incoming.some((x) => x.length) && (
             <tr className="fqrow"><th className="rowh"><b>Vienen de otro establecimiento</b></th>
-              {incoming.map((xs, di) => <td key={di}>{xs.map((x) => <button key={x.key} className="cell green" onClick={() => setSheet({ kind: 'menu', cron: cron.id, date: days[di], key: x.key })}><b>{short(x.worker)}</b><span>{tLabel(x.t)}</span></button>)}</td>)}<td />
+              {incoming.map((xs, di) => <td key={di}>{xs.map((x) => <button key={x.key} className="cell green" onClick={() => setSheet({ kind: 'menu', cron: cron.id, date: days[di], key: x.key })}><b>{short(x.worker)}</b><span>{tLabel(x.t)}</span></button>)}</td>)}{!fixed && <td />}
             </tr>
           )}
         </tbody>
       </table>
     </div>
+  );
+}
+
+/* ---------------- Horas del día (línea de tiempo) ---------------- */
+
+// Paleta para distinguir a cada persona; el color sale del legajo, así es el mismo todos los días.
+const BAR_COLORS = ['#2563eb', '#0d9488', '#7c3aed', '#ea580c', '#db2777', '#0891b2', '#65a30d', '#9333ea', '#b45309', '#4f46e5'];
+const barColor = (l) => BAR_COLORS[[...String(l)].reduce((a, ch) => a + ch.charCodeAt(0) * 7, 0) % BAR_COLORS.length];
+
+/** Una barra por persona sobre una regla de horas, y abajo cuántas personas hay en cada hora. Solo horario fijo. */
+function HoursView({ state, cron, day, today, name, setSheet }) {
+  const dd = cronDay(state, cron, day);
+  const segs = (t) => parseShift(t).map((b) => {
+    const a = +b.start.slice(0, 2) + +b.start.slice(3) / 60;
+    let e = +b.end.slice(0, 2) + +b.end.slice(3) / 60;
+    if (e <= a) e += 24;
+    return [a, e];
+  });
+  const items = dd.items.filter((x) => x.t).map((x) => ({ x, s: segs(x.t) })).filter((o) => o.s.length)
+    .sort((a, b) => a.s[0][0] - b.s[0][0] || name(a.x.worker || a.x.l).localeCompare(name(b.x.worker || b.x.l), 'es'));
+  const all = items.flatMap((o) => o.s);
+  const H0 = Math.min(7, ...all.map(([a]) => Math.floor(a)));
+  const H1 = Math.min(24, Math.max(21, ...all.map(([, e]) => Math.ceil(e))));
+  const pct = (h) => `${((Math.min(Math.max(h, H0), H1) - H0) / (H1 - H0)) * 100}%`;
+  const wid = (a, e) => `${((Math.min(e, H1) - Math.max(a, H0)) / (H1 - H0)) * 100}%`;
+  const hrs = Array.from({ length: H1 - H0 + 1 }, (_, i) => H0 + i);
+  const present = hrs.slice(0, -1).map((h) => items.filter((o) => o.x.worker && o.s.some(([a, e]) => a <= h + 0.5 && e > h + 0.5)).length);
+  const short = (l) => { const w = name(l).split(' '); return w.length > 1 ? `${w[0]} ${w[1]}` : name(l); };
+  return (
+    <>
+      <div className="cr-dayhead"><b>{DNL[dow(day)]} {dm(day)}{day === today ? ' · hoy' : ''}</b><span className="pill neutral">{cron.name}</span></div>
+      {!items.length ? <div className="panel empty">No hay turnos cargados para este día.</div> : (
+        <div className="panel table-wrap">
+          <div className="cr-hours" style={{ '--n': H1 - H0 }}>
+            <div className="hrow axis"><span /><div className="track">{hrs.map((h) => <em key={h} style={{ left: pct(h) }}>{h % 24}</em>)}</div></div>
+            <div className="grid">{hrs.map((h) => <u key={h} style={{ left: pct(h) }} />)}</div>
+            {items.map(({ x, s }) => {
+              const who = x.worker || x.l;
+              const hole = x.state === 'hueco';
+              return (
+                <div key={x.key} className="hrow">
+                  <span className={hole ? 'bad' : ''} title={name(who)}>{hole ? `Sin cubrir` : short(who)}{(hole || x.state === 'cub') && <small>{hole ? short(x.l) : `por ${short(x.l)}`}</small>}</span>
+                  <div className="track">
+                    {s.map(([a, e], i) => (
+                      <button key={i} className={`bar ${hole ? 'hole' : ''}`} style={{ left: pct(a), width: wid(a, e), ...(hole ? {} : { background: barColor(who) }) }} onClick={() => setSheet({ kind: 'menu', cron: cron.id, date: day, key: x.key })} title={`${name(who)} · ${tLabel(x.t)}`}>
+                        {tLabel(x.t).replace(/ h$/, '').split(' y ')[i] || ''}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+            <div className="hrow count"><span>Presentes</span><div className="track">{present.map((n, i) => <s key={i} className={n ? '' : 'zero'} style={{ left: pct(H0 + i), width: wid(H0 + i, H0 + i + 1) }}>{n}</s>)}</div></div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

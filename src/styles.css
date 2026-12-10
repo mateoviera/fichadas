@@ -902,6 +902,10 @@ kbd { font: 500 10.5px var(--font-mono); padding: 2px 5px; border-radius: 5px; b
 .cr-wlrow.hueco .n b, .cr-wlrow.hueco .n small { color: var(--bad); }
 .cr-wlrow.cub .n small { color: var(--ok); }
 .cr-wlfr { margin: 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+.cr-grid .cell.own b { white-space: normal; font-variant-numeric: tabular-nums; }
+.cr-grid .cell.none { display: flex; align-items: center; justify-content: center; color: var(--line); background: var(--sunken); border-radius: 10px; opacity: .7; }
+.cr-grid th.rowh.person { width: 200px; font-weight: 500; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+.cr-grid th.rowh.person b { white-space: normal; line-height: 1.25; }
 .cr-grid .cell.todaycol { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .cr-editor { display: flex; flex-direction: column; gap: 12px; }
 .cr-erows { display: flex; flex-direction: column; gap: 6px; }
@@ -966,3 +970,21 @@ kbd { font: 500 10.5px var(--font-mono); padding: 2px 5px; border-radius: 5px; b
 @media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .pill.cov { color: #c4b5fd; } :root:not([data-theme='light']) .pill.swap { color: #5eead4; } }
 :root[data-theme='dark'] .pill.cov { color: #c4b5fd; }
 :root[data-theme='dark'] .pill.swap { color: #5eead4; }
+
+/* Horas del día (cronogramas de horario fijo) */
+.cr-hours { position: relative; min-width: 640px; padding: 4px 4px 2px; }
+.cr-hours .hrow { display: flex; align-items: center; min-height: 32px; position: relative; z-index: 1; }
+.cr-hours .hrow > span { width: 150px; flex: none; font-size: 13px; font-weight: 600; padding-right: 8px; display: grid; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cr-hours .hrow > span small { font-weight: 500; color: var(--muted); font-size: 11.5px; }
+.cr-hours .hrow > span.bad { color: var(--bad); }
+.cr-hours .track { position: relative; flex: 1; height: 24px; }
+.cr-hours .axis .track em { position: absolute; transform: translateX(-50%); font-style: normal; font-size: 11px; color: var(--muted); top: 4px; }
+.cr-hours .grid { position: absolute; left: 154px; right: 4px; top: 30px; bottom: 34px; pointer-events: none; }
+.cr-hours .grid u { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--line); }
+.cr-hours .bar { position: absolute; top: 0; height: 24px; border: 0; border-radius: 6px; color: #fff; font: 600 11px/24px var(--font, inherit); padding: 0 6px; text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.cr-hours .bar:hover { filter: brightness(1.08); box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--accent); }
+.cr-hours .bar.hole { background: var(--bad-soft); color: var(--bad); border: 1.5px dashed var(--bad); line-height: 21px; }
+.cr-hours .count { margin-top: 6px; }
+.cr-hours .count > span { color: var(--muted); font-weight: 500; }
+.cr-hours .count s { position: absolute; top: 0; height: 24px; line-height: 24px; text-align: center; text-decoration: none; font-size: 12px; font-weight: 700; background: var(--accent-soft, #eef2ff); color: var(--ink); border-radius: 4px; box-shadow: inset 0 0 0 1px var(--surface); }
+.cr-hours .count s.zero { background: var(--sunken); color: var(--muted); font-weight: 500; }
