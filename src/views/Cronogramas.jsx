@@ -105,7 +105,7 @@ export default function Cronogramas() {
         </div>
       </div>
       <div className="cr-toolbar">
-        {wide && !editing && <div className="seg" role="group" aria-label="Vista">{[['dia', 'Día'], ['semana', 'Semana']].map(([k, l]) => <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div>}
+        {!editing && <div className="seg" role="group" aria-label="Vista">{[['dia', 'Día'], ['semana', 'Semana']].map(([k, l]) => <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div>}
         {!editing && <button className="btn primary" onClick={() => setSheet({ kind: 'rapida', date: day, cron: cron.id })}><Icon name="plus" size={15} />Novedad</button>}
         <span className="spacer" />
         {wide && <button className={`btn ${editing ? 'primary' : 'soft'}`} onClick={() => { setCi(cron.id); setEdit(!edit); }}>{editing ? 'Listo' : '✎ Editar cronograma'}</button>}
@@ -143,7 +143,7 @@ export default function Cronogramas() {
 
       {editing ? <Editor {...ctx} start={start} /> : (
         <>
-          {view === 'semana' && wide ? (
+          {view === 'semana' ? (
             // En la vista semanal no se elige un día: solo se cambia de semana.
             <div className="cr-week cr-weeknav panel">
               <button className="btn sm ghost" onClick={() => setDay(addDays(day, -7))} aria-label="Semana anterior">‹</button>
@@ -166,7 +166,7 @@ export default function Cronogramas() {
           </div>
           )}
           <div className="cr-main">
-            <div className="stack">{view === 'semana' && wide ? <WeekGrid {...ctx} /> : <DayView {...ctx} />}</div>
+            <div className="stack">{view === 'semana' ? (wide ? <WeekGrid {...ctx} /> : <WeekList {...ctx} />) : <DayView {...ctx} />}</div>
             <Constancias {...ctx} />
           </div>
         </>
@@ -201,6 +201,40 @@ function DayView({ state, cron, day, today, name, cronName, hours, setSheet }) {
       </div>
     </>
   );
+}
+
+// Vista semanal para el celular: un bloque por día con sus turnos (la grilla no entra en una pantalla angosta).
+function WeekList({ state, cron, days, today, name, cronName, setSheet }) {
+  const short = (l) => { const w = name(l).split(' '); return w.length > 1 ? `${w[0]} ${w[1][0]}.` : name(l); };
+  return days.map((d) => {
+    const dd = cronDay(state, cron, d);
+    const h = dd.items.filter((x) => x.state === 'hueco').length;
+    const st = (t) => (t && parseShift(t)[0]?.start) || '99';
+    const items = [...dd.items].sort((a, b) => st(a.t).localeCompare(st(b.t)));
+    return (
+      <section key={d} className={`panel cr-wl ${d === today ? 'today' : ''}`}>
+        <header><b>{DNL[dow(d)]} {dm(d)}{d === today ? ' · hoy' : ''}</b>{h > 0 && <span className="pill bad">{h} sin cubrir</span>}</header>
+        {!items.length && <p className="muted small">Sin turnos cargados.</p>}
+        {items.map((x) => {
+          let sub = '';
+          if (x.state === 'hueco') sub = x.kind === 'need' ? (x.why === 'franco' ? `franco de ${short(x.l)}` : x.why === 'baja' ? `${short(x.l)} de baja` : `${short(x.l)} en otro lugar`) : `${short(x.l)} · ${(x.absent || '').toLowerCase()}`;
+          else if (x.state === 'cub') sub = x.kind === 'need' ? `franco de ${short(x.l)}` : `por ${short(x.l)}`;
+          else if (x.covering) sub = `cubre a ${short(x.covering.forL)}`;
+          else if (x.from) sub = `viene de ${cronName(x.from)}`;
+          else if (x.swap) sub = '⇄ cambio';
+          const line = [sub, (x.kind === 'franquero' || x.kind === 'extra') && 'franquero'].filter(Boolean).join(' · ');
+          return (
+            <button key={x.key} className={`cr-wlrow ${x.state}`} onClick={() => setSheet({ kind: 'menu', cron: cron.id, date: d, key: x.key })}>
+              <span className="t">{tLabel(x.t)}</span>
+              <span className="n"><b>{x.state === 'hueco' ? 'Sin cubrir' : name(x.worker)}</b>{line && <small>{line}</small>}</span>
+              {x.extras.length > 0 && <span className="pill warn">+{x.extras.reduce((a, e) => a + e.h, 0)} h</span>}
+            </button>
+          );
+        })}
+        {dd.francos.length > 0 && <p className="cr-wlfr">Franco: {dd.francos.map(short).join(', ')}</p>}
+      </section>
+    );
+  });
 }
 
 function SlotCard({ x, name, cronName, hours, onClick }) {

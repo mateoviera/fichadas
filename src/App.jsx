@@ -137,9 +137,9 @@ function Main({ user }) {
   return (
     <div className="shell">
       <header className="mobilebar no-print">
-        <button className="btn ghost icon-btn" onClick={() => setOpen(true)} aria-label="Abrir menú"><Icon name="menu" size={20} /></button>
+        <button className="btn ghost icon-btn" onClick={() => setOpen(true)} aria-label="Abrir menú"><Icon name="menu" size={26} /></button>
         <b>{current?.[1]}</b>
-        <button className="btn ghost icon-btn" onClick={() => setPalette(true)} aria-label="Buscar"><Icon name="search" size={19} /></button>
+        <button className="btn ghost icon-btn" onClick={() => setPalette(true)} aria-label="Buscar"><Icon name="search" size={25} /></button>
         {due > 0 && <a href="#tareas" className="count alert" title="Tareas vencidas o para hoy">{due}</a>}
       </header>
       {open && <div className="scrim side-scrim" onClick={() => setOpen(false)} />}
