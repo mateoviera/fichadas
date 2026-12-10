@@ -99,6 +99,20 @@ export async function loadFromCloud() {
   listeners.forEach((l) => l());
 }
 
+/**
+ * Vuelve a traer los datos (por ejemplo, al volver a abrir la app en el celular).
+ * No pisa nada: si hay cambios esperando para guardarse, o si se tocó algo mientras cargaba, no aplica la recarga.
+ */
+export async function refreshFromCloud() {
+  if (!CLOUD || remote.getSyncStatus().pending) return false;
+  const before = state;
+  const next = await remote.loadAll({ ...empty(), schedules: [] });
+  if (state !== before || remote.getSyncStatus().pending) return false;
+  state = next;
+  listeners.forEach((l) => l());
+  return true;
+}
+
 function persist() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {

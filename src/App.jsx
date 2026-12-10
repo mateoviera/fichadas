@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ToastProvider } from './components/ui.jsx';
-import { CLOUD, loadFromCloud, setActor, useStore } from './lib/store.js';
+import { CLOUD, loadFromCloud, refreshFromCloud, setActor, useStore } from './lib/store.js';
 import { dueCount } from './lib/tasks.js';
 import { todayKey } from './lib/time.js';
 import { supabase, getSyncStatus, subscribeSync } from './lib/remote.js';
@@ -76,6 +76,24 @@ function CloudGate() {
       .catch((e) => { if (alive) { setErr(e.message); setPhase('error'); } });
     return () => { alive = false; };
   }, [userId]);
+
+  // Al volver a la app (celular desbloqueado, volver desde otra app) después de un rato:
+  // si hay una versión nueva de la app se recarga; si no, se traen los datos nuevos.
+  useEffect(() => {
+    if (phase !== 'ready') return;
+    let hiddenAt = 0;
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+      if (!hiddenAt || Date.now() - hiddenAt < 15000) return;
+      hiddenAt = 0;
+      (async () => {
+        if ((await newVersion()) && !getSyncStatus().pending) { location.reload(); return; }
+        refreshFromCloud().catch((e) => console.warn('No se pudieron actualizar los datos', e));
+      })();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [phase]);
 
   if (session === undefined) return <Splash text="Cargando…" />;
   if (!session) return <Login />;
@@ -207,4 +225,16 @@ function SyncError() {
   const { error } = useSync();
   if (!CLOUD || !error) return null;
   return <div className="notice warn sync-error no-print">{error}</div>;
+}
+
+/** ¿Hay una versión nueva publicada? Compara el archivo principal de la app con el que está corriendo. */
+async function newVersion() {
+  try {
+    const html = await (await fetch('/', { cache: 'no-store' })).text();
+    const latest = html.match(/\/assets\/index-[\w-]+\.js/)?.[0];
+    const current = [...document.scripts].map((x) => x.src).find((src) => /\/assets\/index-/.test(src));
+    return !!(latest && current && !current.endsWith(latest));
+  } catch {
+    return false;
+  }
 }
