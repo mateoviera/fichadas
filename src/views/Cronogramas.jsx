@@ -7,6 +7,7 @@ import { todayKey, addDays } from '../lib/time.js';
 import {
   baseCoverage, SHIFTS, MOTIVOS, CUENTA, dow, mondayOf, weekNo, tLabel, cronDay, huecos, bajasEn, busyOn,
   francosAll, franqueros, weekHours, tRank, cronStart, cronWeek, novLine, novDate, isFq, rowOwner, rowHours, placesOn, recommendFor, cronFrom, overlaps, parseShift, isWeekly,
+  shiftMinutes,
 } from '../lib/cronograma.js';
 
 /** Otras celdas donde esa persona figura el mismo día (doble carga). */
@@ -528,6 +529,7 @@ function Sheet(props) {
     );
   } else if (sheet.kind === 'cubrir' && x) {
     title = 'Cubrir turno';
+    const covH = Math.round((shiftMinutes(x.t) || 480) / 6) / 10;
     const motivo = x.absent && x.absent !== 'Franco' && x.absent !== 'De baja' && x.kind !== 'need' ? x.absent : x.kind === 'need' ? x.absent : f.motivo;
     body = (
       <div className="stack">{head}
@@ -535,14 +537,14 @@ function Sheet(props) {
         <div className="cr-lbl">¿Quién cubre?</div>
         <PersonPicker state={state} date={sheet.date} exclude={[x.l]} value={f.who} onPick={(l) => set({ who: l })} hours={hours} />
         <div className="cr-lbl">¿Cómo se cuenta?</div><Opts list={CUENTA} value={f.cuenta} onChange={(v) => set({ cuenta: v })} />
-        {hrs}{nota}
-        {f.who && <Preview n={{ ...base, type: 'cobertura', who: f.who, forL: x.l, motivo: motivo || 'otro', cuenta: f.cuenta, h: f.h }} />}
+        <div className="muted small">Cubre el turno completo: {covH} h.</div>{nota}
+        {f.who && <Preview n={{ ...base, type: 'cobertura', who: f.who, forL: x.l, motivo: motivo || 'otro', cuenta: f.cuenta, h: covH }} />}
       </div>
     );
     foot = <button className="btn primary" disabled={!f.who || (!x.absent && !f.motivo)} onClick={() => {
       removeCronoNov((n) => n.type === 'cobertura' && n.cron === c.id && n.date === sheet.date && n.key === x.key);
       if (!x.absent) addCronoNov({ ...base, type: 'ausencia', who: x.l, motivo: f.motivo });
-      addCronoNov({ ...base, type: 'cobertura', who: f.who, forL: x.l, motivo: motivo || f.motivo, cuenta: f.cuenta, h: f.h });
+      addCronoNov({ ...base, type: 'cobertura', who: f.who, forL: x.l, motivo: motivo || f.motivo, cuenta: f.cuenta, h: covH });
       toast(`Cubre ${name(f.who)}`); close();
     }}>Guardar cobertura</button>;
   } else if (sheet.kind === 'cambio' && x) {

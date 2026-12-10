@@ -42,7 +42,7 @@ export function parseShift(t) {
   while ((m = re.exec(t))) out.push({ start: hm(m[1], m[2]), end: hm(m[3], m[4]) });
   return out;
 }
-const shiftMinutes = (t) => parseShift(t).reduce((a, b) => {
+export const shiftMinutes = (t) => parseShift(t).reduce((a, b) => {
   const s = Number(b.start.slice(0, 2)) * 60 + Number(b.start.slice(3));
   let e = Number(b.end.slice(0, 2)) * 60 + Number(b.end.slice(3));
   if (e <= s) e += 1440;
