@@ -378,7 +378,6 @@ function Editor(props) {
         <div className="row">
           <b style={{ fontSize: 17 }}>{cron.name}</b>
           <span className="spacer" />
-          <button className="btn sm" onClick={() => setSheet({ kind: 'cnuevo' })}>+ Nuevo cronograma</button>
           <button className="btn sm" onClick={() => setSheet({ kind: 'crenombrar' })}>Renombrar</button>
           <button className="btn sm ghost danger" onClick={() => setSheet({ kind: 'celiminar' })}>Eliminar cronograma</button>
         </div>
