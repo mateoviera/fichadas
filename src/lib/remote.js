@@ -6,6 +6,7 @@
 // cambio se compara el estado anterior con el nuevo y solo se envían a la base las filas
 // que cambiaron (alta/modificación → upsert, baja → delete), en orden y en lotes.
 import { createClient } from '@supabase/supabase-js';
+import { settingsPatch, applySettingsPatch } from './settingsPatch.js';
 
 const ENV = import.meta.env || {}; // fuera de Vite (pruebas con Node) no hay variables
 const URL = ENV.VITE_SUPABASE_URL;
@@ -206,7 +207,17 @@ function diff(c, prev, next) {
   return upserts.length || deletes.length ? { upserts, deletes } : null;
 }
 
-async function run(table, pk, { upserts, deletes }) {
+async function run(table, pk, { upserts, deletes, settings }) {
+  if (settings) {
+    // Se lee la configuración actual y se le aplican solo los cambios de esta pantalla.
+    if (!settings.length) return;
+    const cur = await supabase.from('settings').select('data').eq('id', 1).maybeSingle();
+    if (cur.error) throw new Error(`settings: ${cur.error.message}`);
+    const { error } = await supabase.from('settings').upsert([{ id: 1, data: applySettingsPatch(cur.data?.data || {}, settings) }], { onConflict: 'id' });
+    if (error) throw new Error(`settings: ${error.message}`);
+    setStatus({ pending: Math.max(0, status.pending - 1) });
+    return;
+  }
   for (let i = 0; i < upserts.length; i += CHUNK_UPSERT) {
     const { error } = await supabase.from(table).upsert(upserts.slice(i, i + CHUNK_UPSERT), { onConflict: pk });
     if (error) throw new Error(`${table}: ${error.message}${MIGRATION_HINT(error)}`);
@@ -226,9 +237,9 @@ export function push(prev, next) {
     const d = diff(c, prev, next);
     if (d) jobs.push([c.table || c.name, c.pk || 'id', d]);
   }
-  if (prev.settings !== next.settings) jobs.push(['settings', 'id', { upserts: [{ id: 1, data: next.settings }], deletes: [] }]);
+  if (prev.settings !== next.settings) jobs.push(['settings', 'id', { settings: settingsPatch(prev.settings, next.settings), upserts: [], deletes: [] }]);
   if (!jobs.length) return;
-  const count = jobs.reduce((n, [, , d]) => n + d.upserts.length + d.deletes.length, 0);
+  const count = jobs.reduce((n, [, , d]) => n + d.upserts.length + d.deletes.length + (d.settings ? 1 : 0), 0);
   setStatus({ pending: status.pending + count });
   queue = queue
     .then(async () => {

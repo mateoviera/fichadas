@@ -130,9 +130,9 @@ export function recommendFor(state, cron, dk, need) {
       if (cell.for === need.forL && (cell.to || k.id) === cron.id) continue; // ya es quien lo cubre
       const busy = !!cell.for, away = cell.to && cell.to !== cron.id, sameT = cell.t ? cell.t === need.t : null;
       let score = 0, why = [];
-      if (!busy) { score += 4; why.push(isObj(z) ? 'libre ese día' : 'sin turno ese día'); } else why.push(`ya cubre a otra persona`);
-      if (sameT === true) { score += 3; why.push(`tiene ${need.t}`); } else if (sameT === null) score += 1; else why.push(`tiene ${cell.t}`);
-      if (k.id === cron.id) score += 2; else if (!away) why.push(`de ${k.name}`);
+      if (!busy) { score += 4; why.push(isObj(z) ? 'ese día no cubre a nadie' : 'ese día no tiene turno'); } else why.push('ya cubre a otra persona');
+      if (sameT === true) { score += 3; why.push(`ya trabaja ${tLabel(need.t)}, el mismo horario`); } else if (sameT === null) score += 1; else why.push(`ese día trabaja ${tLabel(cell.t)}`);
+      if (k.id === cron.id) score += 2;
       out.push({ cron: k, wk, row: r, l, t: cell.t || null, for: cell.for || null, score, why: why.join(' · ') });
     }
   }
