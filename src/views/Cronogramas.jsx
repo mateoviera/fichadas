@@ -104,11 +104,11 @@ export default function Cronogramas() {
         </div>
       </div>
       <div className="cr-toolbar">
-        {wide && <button className={`btn ${editing ? 'primary' : 'soft'}`} onClick={() => { setCi(cron.id); setEdit(!edit); }}>{editing ? 'Listo' : '✎ Editar cronograma'}</button>}
-        {!editing && wide && <button className="btn soft" onClick={() => setSheet({ kind: 'cnuevo' })}>+ Nuevo cronograma</button>}
-        <span className="spacer" />
         {wide && !editing && <div className="seg" role="group" aria-label="Vista">{[['dia', 'Día'], ['semana', 'Semana']].map(([k, l]) => <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div>}
         {!editing && <button className="btn primary" onClick={() => setSheet({ kind: 'rapida', date: day, cron: cron.id })}><Icon name="plus" size={15} />Novedad</button>}
+        <span className="spacer" />
+        {wide && <button className={`btn ${editing ? 'primary' : 'soft'}`} onClick={() => { setCi(cron.id); setEdit(!edit); }}>{editing ? 'Listo' : '✎ Editar cronograma'}</button>}
+        {!editing && wide && <button className="btn soft" onClick={() => setSheet({ kind: 'cnuevo' })}>+ Nuevo cronograma</button>}
       </div>
 
       {cats.length > 0 && (
