@@ -8,6 +8,15 @@ import { seniority, fmtSeniority, fmtStamp } from '../lib/personal.js';
 import { scheduleSummary } from '../lib/schedule.js';
 import EmployeeDrawer, { splitName } from './EmployeeDrawer.jsx';
 
+// Categoría según el puesto: No profesional = cocina, limpieza, mucamos y enfermería; el resto, Profesional.
+const CATS = ['Profesional', 'No profesional', 'Sin puesto'];
+const NO_PROF = ['cocina', 'limpieza', 'mucam', 'enfermer'];
+export function categoria(e) {
+  const p = (e?.position || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  if (!p) return 'Sin puesto';
+  return NO_PROF.some((k) => p.includes(k)) ? 'No profesional' : 'Profesional';
+}
+
 export default function Personal() {
   const state = useStore();
   const toast = useToast();
@@ -16,7 +25,7 @@ export default function Personal() {
   const [sector, setSector] = useState('');
   const [statusF, setStatusF] = useState('activos');
   const [onlyNoSch, setOnlyNoSch] = useState(false);
-  const NOF = { senMin: '', senMax: '', pos: [], est: '', group: '', hireFrom: '', hireTo: '', sort: 'nombre' };
+  const NOF = { cat: '', senMin: '', senMax: '', pos: [], est: '', group: '', hireFrom: '', hireTo: '', sort: 'nombre' };
   const [f, setF] = useState(NOF);
   const setFF = (patch) => setF((x) => ({ ...x, ...patch }));
   const [sel, setSel] = useState(() => new Set());
@@ -62,8 +71,9 @@ export default function Personal() {
     return Object.entries(c).map(([k, x]) => [k, Object.entries(x.names).sort((a, b) => b[1] - a[1])[0][0], x.n]).sort((a, b) => a[1].localeCompare(b[1], 'es'));
   }, [state.employees, statusF, today]);
   const posLabel = Object.fromEntries(positions.map(([k, l]) => [k, l]));
+  const catCount = useMemo(() => { const c = {}; for (const e of all) if (inStatus(e)) { const k = categoria(e); c[k] = (c[k] || 0) + 1; } return c; }, [state.employees, statusF, today]);
   const years = (e) => { const x = seniority(e.hireDate); return x ? x.totalMonths / 12 : null; };
-  const nF = (f.senMin !== '' || f.senMax !== '' ? 1 : 0) + (f.hireFrom || f.hireTo ? 1 : 0) + (f.pos.length ? 1 : 0) + (f.est ? 1 : 0) + (f.group ? 1 : 0);
+  const nF = (f.cat ? 1 : 0) + (f.senMin !== '' || f.senMax !== '' ? 1 : 0) + (f.hireFrom || f.hireTo ? 1 : 0) + (f.pos.length ? 1 : 0) + (f.est ? 1 : 0) + (f.group ? 1 : 0);
 
   const list = useMemo(() => {
     const n = q.trim().toLowerCase();
@@ -84,6 +94,7 @@ export default function Personal() {
       .filter((e) => !onlyNoSch || !e.scheduleId)
       .filter((e) => { if (lo === null && hi === null) return true; const y = years(e); return y !== null && (lo === null || y >= lo) && (hi === null || y < hi); })
       .filter((e) => (!f.hireFrom || (e.hireDate && e.hireDate >= f.hireFrom)) && (!f.hireTo || (e.hireDate && e.hireDate <= f.hireTo)))
+      .filter((e) => !f.cat || categoria(e) === f.cat)
       .filter((e) => !pos.size || pos.has(posKey(e)))
       .filter((e) => !f.est || estsOf.get(e.legajo)?.has(f.est))
       .filter((e) => !f.group || (f.group === '__none' ? !e.vacGroup : e.vacGroup === f.group))
@@ -95,6 +106,7 @@ export default function Personal() {
   const filterText = [
     statusF === 'activos' ? 'Activos' : statusF === 'baja' ? 'De baja' : 'Activos y de baja',
     sector && `Sector: ${sector}`,
+    f.cat && f.cat,
     (f.senMin !== '' || f.senMax !== '') && `Antigüedad: ${f.senMin !== '' ? `desde ${f.senMin}` : ''}${f.senMin !== '' && f.senMax !== '' ? ' ' : ''}${f.senMax !== '' ? `hasta ${f.senMax}` : ''} años`,
     (f.hireFrom || f.hireTo) && `Ingreso: ${f.hireFrom ? `desde ${fmtDate(f.hireFrom)}` : ''}${f.hireFrom && f.hireTo ? ' ' : ''}${f.hireTo ? `hasta ${fmtDate(f.hireTo)}` : ''}`,
     f.pos.length && `Puesto: ${f.pos.map((k) => posLabel[k] || k).join(', ')}`,
@@ -183,6 +195,11 @@ export default function Personal() {
 
       <div className="fbar">
         <span className="fbar-title">Filtros</span>
+        <FPill label="Categoría" value={f.cat} onClear={() => setFF({ cat: '' })}>
+          <div className="fpop-list">
+            {CATS.map((c) => <button key={c} className={f.cat === c ? 'on' : ''} onClick={() => setFF({ cat: c })}><span style={{ flex: 1 }}>{c}</span><em className="muted small">{catCount[c] || 0}</em></button>)}
+          </div>
+        </FPill>
         <FPill label="Antigüedad" value={(f.senMin !== '' || f.senMax !== '') && (f.senMin !== '' && f.senMax !== '' ? `${f.senMin}–${f.senMax} años` : f.senMin !== '' ? `${f.senMin}+ años` : `menos de ${f.senMax} años`)} onClear={() => setFF({ senMin: '', senMax: '' })}>
           <div className="fpop-list">
             {[['Menos de 1 año', '', '1'], ['1 a 5 años', '1', '5'], ['5 a 10 años', '5', '10'], ['10 años o más', '10', '']].map(([l, a, b]) => (
@@ -285,7 +302,7 @@ export default function Personal() {
                       </div>
                     </div>
                   </td>
-                  <td className="small">{e.position || <span className="muted">—</span>}{e.sector && <div className="muted">{e.sector}</div>}</td>
+                  <td className="small">{e.position || <span className="muted">—</span>}<div className="muted">{categoria(e)}{e.sector && e.sector !== e.position ? ` · ${e.sector}` : ''}</div></td>
                   {/* <td className="small" style={{ maxWidth: 300 }}>{sch ? <span title={sch.name}>{scheduleSummary(sch)}</span> : <span className="pill neutral">Sin horario</span>}</td> Ver horario desde el personal */}
                   <td className="small nowrap">{e.hireDate ? fmtSeniority(seniority(e.hireDate)) : <span className="muted">—</span>}</td>
                   <td className="small muted right" style={{ minWidth: 140 }}>{fmtStamp(e) || '—'}</td>
@@ -302,14 +319,14 @@ export default function Personal() {
           <div className="pp-gen">{printList.length} {printList.length === 1 ? 'persona' : 'personas'}<br />Impreso el {fmtDate(today)}</div>
         </div>
         <table className="pp-table">
-          <thead><tr><th>#</th><th>Legajo</th><th>Apellido y nombre</th><th>DNI</th><th>Puesto</th><th>Sector</th><th>Ingreso</th><th>Antigüedad</th></tr></thead>
+          <thead><tr><th>#</th><th>Legajo</th><th>Apellido y nombre</th><th>DNI</th><th>Puesto</th><th>Categoría</th><th>Sector</th><th>Ingreso</th><th>Antigüedad</th></tr></thead>
           <tbody>
             {printList.map((e, i) => {
               const [last, first] = splitName(e);
               return (
                 <tr key={e.legajo}>
                   <td>{i + 1}</td><td>{e.legajo}</td><td><b>{last}</b>{first && `, ${first}`}</td><td>{e.dni || ''}</td>
-                  <td>{e.position || ''}</td><td>{e.sector || ''}</td><td>{e.hireDate ? fmtDate(e.hireDate) : ''}</td>
+                  <td>{e.position || ''}</td><td>{categoria(e)}</td><td>{e.sector || ''}</td><td>{e.hireDate ? fmtDate(e.hireDate) : ''}</td>
                   <td>{e.hireDate ? fmtSeniority(seniority(e.hireDate)) : ''}{e.exitDate && e.exitDate <= today ? ` (baja ${fmtDate(e.exitDate)})` : ''}</td>
                 </tr>
               );
