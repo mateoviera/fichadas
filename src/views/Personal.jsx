@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { fold } from '../lib/text.js';
 import { createPortal } from 'react-dom';
 import { useStore, upsertEmployee, bulkAssign, punchesByLegajo, setSettings } from '../lib/store.js';
 import { useToast, Modal, Avatar } from '../components/ui.jsx';
@@ -69,7 +70,7 @@ export default function Personal() {
   const nF = (f.cat ? 1 : 0) + (f.senMin !== '' || f.senMax !== '' ? 1 : 0) + (f.hireFrom || f.hireTo ? 1 : 0) + (f.pos.length ? 1 : 0) + (f.est.length ? 1 : 0) + (f.group ? 1 : 0);
 
   const list = useMemo(() => {
-    const n = q.trim().toLowerCase();
+    const n = fold(q.trim());
     const lo = f.senMin === '' ? null : Number(f.senMin);
     const hi = f.senMax === '' ? null : Number(f.senMax);
     const pos = new Set(f.pos);
@@ -82,7 +83,7 @@ export default function Personal() {
     };
     return Object.values(state.employees)
       .filter(inStatus)
-      .filter((e) => !n || `${e.legajo} ${e.name} ${e.dni || ''} ${e.position || ''} ${e.sector || ''}`.toLowerCase().includes(n))
+      .filter((e) => !n || fold(`${e.legajo} ${e.name} ${e.dni || ''} ${e.position || ''} ${e.sector || ''}`).includes(n))
       .filter((e) => !sector || e.sector === sector)
       .filter((e) => !onlyNoSch || !e.scheduleId)
       .filter((e) => { if (lo === null && hi === null) return true; const y = years(e); return y !== null && (lo === null || y >= lo) && (hi === null || y < hi); })

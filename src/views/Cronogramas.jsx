@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect } from 'react';
+import { fold } from '../lib/text.js';
 import { useStore, saveCrono, setCronos, addCronoNov, removeCronoNov, newId, setSettings } from '../lib/store.js';
 import { Modal, Avatar, useToast } from '../components/ui.jsx';
 import { Icon } from '../components/Icon.jsx';
@@ -525,7 +526,7 @@ function PersonPicker({ state, date, exclude = [], value, onPick, hours, onlyAct
   const active = Object.values(state.employees).filter((e) => !onlyActive || !e.exitDate || e.exitDate > date).map((e) => e.legajo);
   const rest = active.filter((l) => !frSet.has(l) && !fqs.includes(l) && !exclude.includes(l)).sort((a, b) => (state.employees[a]?.name || '').localeCompare(state.employees[b]?.name || '', 'es'));
   const nm = (l) => state.employees[l]?.name || `Leg. ${l}`;
-  const match = (l) => !q || `${nm(l)} ${l}`.toLowerCase().includes(q.toLowerCase());
+  const match = (l) => !q || fold(`${nm(l)} ${l}`).includes(fold(q));
   const cname = (id) => state.cronos.find((c) => c.id === id)?.name;
   const row = (l, tag) => (match(l) ? (
     <button key={l + tag} className="cr-person" aria-pressed={value === l} onClick={() => onPick(l)}>

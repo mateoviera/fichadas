@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { fold } from '../lib/text.js';
 import { download } from '../lib/io.js';
 import { buildXlsx } from '../lib/xlsx.js';
 import { monthSheet, monthLeaves } from '../lib/liquidacion.js';
@@ -68,7 +69,7 @@ function Calendario({ onOpen }) {
 
   const conflicts = useMemo(() => vacationConflicts(state), [state]);
   const reqs = state.leaves.filter((l) => l.status !== 'rechazada' && l.from <= to && (l.to || l.from) >= from);
-  const needle = q.trim().toLowerCase();
+  const needle = fold(q.trim());
   const showAll = everyone || !!groupF;
 
   const sections = [...groups, { id: '', name: 'Sin grupo', max: 0 }]
@@ -78,7 +79,7 @@ function Calendario({ onOpen }) {
       const withReq = new Set(reqs.map((l) => l.legajo));
       const rows = members
         .filter((e) => showAll || withReq.has(e.legajo))
-        .filter((e) => !needle || `${e.legajo} ${e.name}`.toLowerCase().includes(needle))
+        .filter((e) => !needle || fold(`${e.legajo} ${e.name}`).includes(needle))
         .sort(seniorityCompare);
       const count = (d) => reqs.filter((l) => isFullDay(l) && (emps[l.legajo]?.vacGroup || '') === g.id && d >= l.from && d <= (l.to || l.from)).length;
       return { g, rows, count };
@@ -227,13 +228,13 @@ function Lista({ onOpen }) {
     return [...set].sort();
   }, [state.leaves, year, today]);
 
-  const needle = q.trim().toLowerCase();
+  const needle = fold(q.trim());
   const list = state.leaves
     .filter((l) => l.from.startsWith(String(year)) || (l.to || '').startsWith(String(year)))
     .filter((l) => !groupF || (emps[l.legajo]?.vacGroup || '__none') === groupF)
     .filter((l) => !typeF || l.type === typeF)
     .filter((l) => !statusF || (statusF === 'conflicto' ? conflicts.get(l.id)?.blockedBy.size : (l.status || 'aprobada') === statusF))
-    .filter((l) => !needle || `${l.legajo} ${emps[l.legajo]?.name || ''}`.toLowerCase().includes(needle))
+    .filter((l) => !needle || fold(`${l.legajo} ${emps[l.legajo]?.name || ''}`).includes(needle))
     .sort((a, b) => b.from.localeCompare(a.from));
   const pending = state.leaves.filter((l) => l.status === 'pendiente').length;
   const names = (set) => [...set].map((l) => emps[l]?.name || `#${l}`).join(', ');

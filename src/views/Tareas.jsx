@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { fold } from '../lib/text.js';
 import { useStore, addTask } from '../lib/store.js';
 import { useToast } from '../components/ui.jsx';
 import TaskDialog from '../components/TaskDialog.jsx';
@@ -23,10 +24,10 @@ export default function Tareas() {
   const tasks = state.tasks || [];
   const emps = state.employees;
   const list = useMemo(() => {
-    const n = q.trim().toLowerCase();
+    const n = fold(q.trim());
     return tasks
       .filter((t) => who === 'todas' || (who === 'mias' ? !t.legajo : !!t.legajo))
-      .filter((t) => !n || `${t.text} ${t.note} ${emps[t.legajo]?.name || ''} ${t.legajo}`.toLowerCase().includes(n));
+      .filter((t) => !n || fold(`${t.text} ${t.note} ${emps[t.legajo]?.name || ''} ${t.legajo}`).includes(n));
   }, [tasks, who, q, emps]);
 
   const pending = list.filter((t) => !t.done);

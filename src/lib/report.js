@@ -1,4 +1,5 @@
 import { analyzeEmployee, summarize, balance, rotativoQuota, ISSUE_LABELS, INFO_LABELS, FRANCO_COMP } from './engine.js';
+import { fold } from './text.js';
 import { punchesByLegajo } from './store.js';
 import { isFullDay } from './personal.js';
 import { cronoSchedules, cronoLeaves } from './cronograma.js';
@@ -46,7 +47,7 @@ export function computeReport(state, { from, to, estId = '', sector = '', q = ''
   const covered = (e, dk) => (coverage[e] || []).some(([a, b]) => dk >= a && dk <= b);
   const lo = from ? keyToTs(from) - DAY : -Infinity;
   const hi = to ? keyToTs(to) + 2 * DAY : Infinity;
-  const needle = q.trim().toLowerCase();
+  const needle = fold(q.trim());
 
   // Quien figura en un cronograma tiene como horario sus turnos de cada día (con coberturas y cambios).
   const crono = cronoSchedules(state, from, to);
@@ -56,7 +57,7 @@ export function computeReport(state, { from, to, estId = '', sector = '', q = ''
     const emp = state.employees[l] || { legajo: l, name: '', sector: '', scheduleId: '' };
     if (from && emp.exitDate && emp.exitDate < from) continue; // ya no trabaja en el período
     if (sector && (emp.sector || '') !== sector) continue;
-    if (needle && !`${emp.legajo} ${emp.name}`.toLowerCase().includes(needle)) continue;
+    if (needle && !fold(`${emp.legajo} ${emp.name}`).includes(needle)) continue;
     const all = byLeg.get(l) || [];
     const ests = new Set(all.map((p) => p.e));
     if (estId && !ests.has(estId)) continue;
