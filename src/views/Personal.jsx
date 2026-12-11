@@ -18,11 +18,11 @@ export default function Personal() {
   const [sector, setSector] = useState('');
   const [statusF, setStatusF] = useState('activos');
   const [onlyNoSch, setOnlyNoSch] = useState(false);
-  const NOF = { cat: '', senMin: '', senMax: '', pos: [], est: '', group: '', hireFrom: '', hireTo: '', sort: 'nombre' };
+  const NOF = { cat: '', senMin: '', senMax: '', pos: [], est: [], group: '', hireFrom: '', hireTo: '', sort: 'nombre' };
   const [f, setF] = useState(NOF);
   const setFF = (patch) => setF((x) => ({ ...x, ...patch }));
   const [sel, setSel] = useState(() => new Set());
-  const [bulk, setBulk] = useState({ sch: '', sector: '', group: '', cat: '' });
+  const [bulk, setBulk] = useState({ sch: '', group: '', cat: '' });
   const [detail, setDetail] = useState(null);
   // El buscador rápido (Ctrl+K) puede pedir que se abra el alta al llegar.
   const [adding, setAdding] = useState(() => { const v = sessionStorage.getItem('personal-add'); sessionStorage.removeItem('personal-add'); return !!v; });
@@ -66,7 +66,7 @@ export default function Personal() {
   const posLabel = Object.fromEntries(positions.map(([k, l]) => [k, l]));
   const catCount = useMemo(() => { const c = {}; for (const e of all) if (inStatus(e)) { const k = categoria(e, state); c[k] = (c[k] || 0) + 1; } return c; }, [state.employees, state.settings, statusF, today]);
   const years = (e) => { const x = seniority(e.hireDate); return x ? x.totalMonths / 12 : null; };
-  const nF = (f.cat ? 1 : 0) + (f.senMin !== '' || f.senMax !== '' ? 1 : 0) + (f.hireFrom || f.hireTo ? 1 : 0) + (f.pos.length ? 1 : 0) + (f.est ? 1 : 0) + (f.group ? 1 : 0);
+  const nF = (f.cat ? 1 : 0) + (f.senMin !== '' || f.senMax !== '' ? 1 : 0) + (f.hireFrom || f.hireTo ? 1 : 0) + (f.pos.length ? 1 : 0) + (f.est.length ? 1 : 0) + (f.group ? 1 : 0);
 
   const list = useMemo(() => {
     const n = q.trim().toLowerCase();
@@ -89,7 +89,7 @@ export default function Personal() {
       .filter((e) => (!f.hireFrom || (e.hireDate && e.hireDate >= f.hireFrom)) && (!f.hireTo || (e.hireDate && e.hireDate <= f.hireTo)))
       .filter((e) => !f.cat || categoria(e, state) === f.cat)
       .filter((e) => !pos.size || pos.has(posKey(e)))
-      .filter((e) => !f.est || estsOf.get(e.legajo)?.has(f.est))
+      .filter((e) => !f.est.length || f.est.some((id) => estsOf.get(e.legajo)?.has(id)))
       .filter((e) => !f.group || (f.group === '__none' ? !e.vacGroup : e.vacGroup === f.group))
       .sort(sorters[f.sort] || byName);
   }, [state.employees, state.settings, q, sector, statusF, onlyNoSch, today, f, estsOf]);
@@ -103,7 +103,7 @@ export default function Personal() {
     (f.senMin !== '' || f.senMax !== '') && `Antigüedad: ${f.senMin !== '' ? `desde ${f.senMin}` : ''}${f.senMin !== '' && f.senMax !== '' ? ' ' : ''}${f.senMax !== '' ? `hasta ${f.senMax}` : ''} años`,
     (f.hireFrom || f.hireTo) && `Ingreso: ${f.hireFrom ? `desde ${fmtDate(f.hireFrom)}` : ''}${f.hireFrom && f.hireTo ? ' ' : ''}${f.hireTo ? `hasta ${fmtDate(f.hireTo)}` : ''}`,
     f.pos.length && `Puesto: ${f.pos.map((k) => posLabel[k] || k).join(', ')}`,
-    f.est && `Establecimiento: ${estName(f.est)}`,
+    f.est.length && `Lugar: ${f.est.map(estName).join(', ')}`,
     f.group && `Grupo: ${f.group === '__none' ? 'sin grupo' : groupName[f.group] || ''}`,
     onlyNoSch && 'Sin horario',
     q.trim() && `Búsqueda: «${q.trim()}»`,
@@ -148,7 +148,6 @@ export default function Personal() {
   const applyBulk = () => {
     const patch = {};
     if (bulk.sch) patch.scheduleId = bulk.sch === '__none' ? '' : bulk.sch;
-    if (bulk.sector) patch.sector = bulk.sector;
     if (bulk.group) patch.vacGroup = bulk.group === '__none' ? '' : bulk.group;
     if (Object.keys(patch).length) bulkAssign([...sel], patch);
     if (bulk.cat) {
@@ -158,7 +157,7 @@ export default function Personal() {
     }
     toast(`${sel.size} personas actualizadas`);
     setSel(new Set());
-    setBulk({ sch: '', sector: '', group: '', cat: '' });
+    setBulk({ sch: '', group: '', cat: '' });
   };
 
   return (
@@ -227,9 +226,14 @@ export default function Personal() {
             <label><span>Hasta</span><input className="input" type="date" value={f.hireTo} onChange={(e) => setFF({ hireTo: e.target.value })} /></label>
           </div>
         </FPill>
-        <FPill label="Lugar" value={f.est && estName(f.est)} onClear={() => setFF({ est: '' })}>
+        <FPill label="Lugar" value={f.est.length > 0 && (f.est.length === 1 ? estName(f.est[0]) : `${f.est.length} lugares`)} onClear={() => setFF({ est: [] })} wide>
           <div className="fpop-list scroll">
-            {ests.map((id) => <button key={id} className={f.est === id ? 'on' : ''} onClick={() => setFF({ est: id })}>{estName(id)}</button>)}
+            {ests.map((id) => (
+              <label key={id} className={f.est.includes(id) ? 'on' : ''}>
+                <input type="checkbox" checked={f.est.includes(id)} onChange={() => setFF({ est: f.est.includes(id) ? f.est.filter((x) => x !== id) : [...f.est, id] })} />
+                <span>{estName(id)}</span>
+              </label>
+            ))}
           </div>
         </FPill>
         <FPill label="Grupo" value={f.group && (f.group === '__none' ? 'Sin grupo' : groupName[f.group])} onClear={() => setFF({ group: '' })}>
@@ -260,7 +264,6 @@ export default function Personal() {
             <option value="__none">Sin horario</option>
             {state.schedules.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
-          <input id="b-sector" className="input" list="p-sectors" placeholder="Sector…" value={bulk.sector} onChange={(e) => setBulk({ ...bulk, sector: e.target.value })} />
           <select id="b-group" className="input" value={bulk.group} onChange={(e) => setBulk({ ...bulk, group: e.target.value })}>
             <option value="">Grupo de vacaciones…</option>
             <option value="__none">Sin grupo</option>
@@ -272,9 +275,8 @@ export default function Personal() {
             <option value="No profesional">No profesional</option>
             <option value="__auto">Automática (según puesto)</option>
           </select>
-          <button className="btn primary" disabled={!bulk.sch && !bulk.sector && !bulk.group && !bulk.cat} onClick={applyBulk}>Aplicar</button>
+          <button className="btn primary" disabled={!bulk.sch && !bulk.group && !bulk.cat} onClick={applyBulk}>Aplicar</button>
           <button className="btn ghost" onClick={() => setSel(new Set())}>Cancelar</button>
-          <datalist id="p-sectors">{sectors.map((s) => <option key={s} value={s} />)}</datalist>
         </div>
       )}
 
