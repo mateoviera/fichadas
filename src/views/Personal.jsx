@@ -1,21 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useStore, upsertEmployee, bulkAssign, punchesByLegajo } from '../lib/store.js';
+import { useStore, upsertEmployee, bulkAssign, punchesByLegajo, setSettings } from '../lib/store.js';
 import { useToast, Modal, Avatar } from '../components/ui.jsx';
 import { download, toCSV, parseCSV } from '../lib/io.js';
 import { fmtDate, todayKey } from '../lib/time.js';
-import { seniority, fmtSeniority, fmtStamp } from '../lib/personal.js';
+import { seniority, fmtSeniority, fmtStamp, categoria } from '../lib/personal.js';
 import { scheduleSummary } from '../lib/schedule.js';
 import EmployeeDrawer, { splitName } from './EmployeeDrawer.jsx';
 
-// Categoría según el puesto: No profesional = cocina, limpieza, mucamos y enfermería; el resto, Profesional.
 const CATS = ['Profesional', 'No profesional', 'Sin puesto'];
-const NO_PROF = ['cocina', 'limpieza', 'mucam', 'enfermer'];
-export function categoria(e) {
-  const p = (e?.position || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-  if (!p) return 'Sin puesto';
-  return NO_PROF.some((k) => p.includes(k)) ? 'No profesional' : 'Profesional';
-}
 
 export default function Personal() {
   const state = useStore();
@@ -29,7 +22,7 @@ export default function Personal() {
   const [f, setF] = useState(NOF);
   const setFF = (patch) => setF((x) => ({ ...x, ...patch }));
   const [sel, setSel] = useState(() => new Set());
-  const [bulk, setBulk] = useState({ sch: '', sector: '', group: '' });
+  const [bulk, setBulk] = useState({ sch: '', sector: '', group: '', cat: '' });
   const [detail, setDetail] = useState(null);
   // El buscador rápido (Ctrl+K) puede pedir que se abra el alta al llegar.
   const [adding, setAdding] = useState(() => { const v = sessionStorage.getItem('personal-add'); sessionStorage.removeItem('personal-add'); return !!v; });
@@ -71,7 +64,7 @@ export default function Personal() {
     return Object.entries(c).map(([k, x]) => [k, Object.entries(x.names).sort((a, b) => b[1] - a[1])[0][0], x.n]).sort((a, b) => a[1].localeCompare(b[1], 'es'));
   }, [state.employees, statusF, today]);
   const posLabel = Object.fromEntries(positions.map(([k, l]) => [k, l]));
-  const catCount = useMemo(() => { const c = {}; for (const e of all) if (inStatus(e)) { const k = categoria(e); c[k] = (c[k] || 0) + 1; } return c; }, [state.employees, statusF, today]);
+  const catCount = useMemo(() => { const c = {}; for (const e of all) if (inStatus(e)) { const k = categoria(e, state); c[k] = (c[k] || 0) + 1; } return c; }, [state.employees, state.settings, statusF, today]);
   const years = (e) => { const x = seniority(e.hireDate); return x ? x.totalMonths / 12 : null; };
   const nF = (f.cat ? 1 : 0) + (f.senMin !== '' || f.senMax !== '' ? 1 : 0) + (f.hireFrom || f.hireTo ? 1 : 0) + (f.pos.length ? 1 : 0) + (f.est ? 1 : 0) + (f.group ? 1 : 0);
 
@@ -94,12 +87,12 @@ export default function Personal() {
       .filter((e) => !onlyNoSch || !e.scheduleId)
       .filter((e) => { if (lo === null && hi === null) return true; const y = years(e); return y !== null && (lo === null || y >= lo) && (hi === null || y < hi); })
       .filter((e) => (!f.hireFrom || (e.hireDate && e.hireDate >= f.hireFrom)) && (!f.hireTo || (e.hireDate && e.hireDate <= f.hireTo)))
-      .filter((e) => !f.cat || categoria(e) === f.cat)
+      .filter((e) => !f.cat || categoria(e, state) === f.cat)
       .filter((e) => !pos.size || pos.has(posKey(e)))
       .filter((e) => !f.est || estsOf.get(e.legajo)?.has(f.est))
       .filter((e) => !f.group || (f.group === '__none' ? !e.vacGroup : e.vacGroup === f.group))
       .sort(sorters[f.sort] || byName);
-  }, [state.employees, q, sector, statusF, onlyNoSch, today, f, estsOf]);
+  }, [state.employees, state.settings, q, sector, statusF, onlyNoSch, today, f, estsOf]);
 
   // Qué se imprime: las seleccionadas si hay, si no todo lo filtrado.
   const printList = sel.size ? list.filter((e) => sel.has(e.legajo)) : list;
@@ -157,10 +150,15 @@ export default function Personal() {
     if (bulk.sch) patch.scheduleId = bulk.sch === '__none' ? '' : bulk.sch;
     if (bulk.sector) patch.sector = bulk.sector;
     if (bulk.group) patch.vacGroup = bulk.group === '__none' ? '' : bulk.group;
-    bulkAssign([...sel], patch);
+    if (Object.keys(patch).length) bulkAssign([...sel], patch);
+    if (bulk.cat) {
+      const m = { ...(state.settings?.categorias || {}) };
+      for (const l of sel) { if (bulk.cat === '__auto') delete m[l]; else m[l] = bulk.cat; }
+      setSettings({ categorias: m });
+    }
     toast(`${sel.size} personas actualizadas`);
     setSel(new Set());
-    setBulk({ sch: '', sector: '', group: '' });
+    setBulk({ sch: '', sector: '', group: '', cat: '' });
   };
 
   return (
@@ -268,7 +266,13 @@ export default function Personal() {
             <option value="__none">Sin grupo</option>
             {(state.vacGroups || []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
           </select>
-          <button className="btn primary" disabled={!bulk.sch && !bulk.sector && !bulk.group} onClick={applyBulk}>Aplicar</button>
+          <select id="b-cat" className="input" value={bulk.cat} onChange={(e) => setBulk({ ...bulk, cat: e.target.value })}>
+            <option value="">Categoría…</option>
+            <option value="Profesional">Profesional</option>
+            <option value="No profesional">No profesional</option>
+            <option value="__auto">Automática (según puesto)</option>
+          </select>
+          <button className="btn primary" disabled={!bulk.sch && !bulk.sector && !bulk.group && !bulk.cat} onClick={applyBulk}>Aplicar</button>
           <button className="btn ghost" onClick={() => setSel(new Set())}>Cancelar</button>
           <datalist id="p-sectors">{sectors.map((s) => <option key={s} value={s} />)}</datalist>
         </div>
@@ -302,7 +306,7 @@ export default function Personal() {
                       </div>
                     </div>
                   </td>
-                  <td className="small">{e.position || <span className="muted">—</span>}<div className="muted">{categoria(e)}{e.sector && e.sector !== e.position ? ` · ${e.sector}` : ''}</div></td>
+                  <td className="small">{e.position || <span className="muted">—</span>}<div className="muted">{categoria(e, state)}{e.sector && e.sector !== e.position ? ` · ${e.sector}` : ''}</div></td>
                   {/* <td className="small" style={{ maxWidth: 300 }}>{sch ? <span title={sch.name}>{scheduleSummary(sch)}</span> : <span className="pill neutral">Sin horario</span>}</td> Ver horario desde el personal */}
                   <td className="small nowrap">{e.hireDate ? fmtSeniority(seniority(e.hireDate)) : <span className="muted">—</span>}</td>
                   <td className="small muted right" style={{ minWidth: 140 }}>{fmtStamp(e) || '—'}</td>
@@ -326,7 +330,7 @@ export default function Personal() {
               return (
                 <tr key={e.legajo}>
                   <td>{i + 1}</td><td>{e.legajo}</td><td><b>{last}</b>{first && `, ${first}`}</td><td>{e.dni || ''}</td>
-                  <td>{e.position || ''}</td><td>{categoria(e)}</td><td>{e.sector || ''}</td><td>{e.hireDate ? fmtDate(e.hireDate) : ''}</td>
+                  <td>{e.position || ''}</td><td>{categoria(e, state)}</td><td>{e.sector || ''}</td><td>{e.hireDate ? fmtDate(e.hireDate) : ''}</td>
                   <td>{e.hireDate ? fmtSeniority(seniority(e.hireDate)) : ''}{e.exitDate && e.exitDate <= today ? ` (baja ${fmtDate(e.exitDate)})` : ''}</td>
                 </tr>
               );

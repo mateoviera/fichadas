@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { useStore, upsertEmployee, deleteEmployee, createOwnSchedule, addManualPunch, removeManualPunch } from '../lib/store.js';
+import { useStore, upsertEmployee, setSettings, deleteEmployee, createOwnSchedule, addManualPunch, removeManualPunch } from '../lib/store.js';
 import { Drawer, ConfirmButton, useToast, TimeInput, Stamp, Avatar } from '../components/ui.jsx';
 import RequestDialog, { STATUS_LABEL } from '../components/RequestDialog.jsx';
 import { ScheduleCard } from './Horarios.jsx';
 import { fmtDate, fmtTime, dateKey, keyToTs, hmToMin, todayKey, fmtDuration } from '../lib/time.js';
-import { seniority, fmtSeniority, vacationBalance, fmtStamp, typeInfo, leaveLength, requestMinutes, isPaid, HOURS } from '../lib/personal.js';
+import { seniority, fmtSeniority, vacationBalance, fmtStamp, typeInfo, leaveLength, requestMinutes, isPaid, HOURS, categoriaAuto } from '../lib/personal.js';
 import { scheduleLines, scheduleWhatsapp } from '../lib/schedule.js';
 import TaskDialog from '../components/TaskDialog.jsx';
 import TaskItem from '../components/TaskItem.jsx';
@@ -90,6 +90,18 @@ function Datos({ emp, state }) {
       <div className="form-grid">
         {txt('position', 'Puesto', { list: 'pd-positions', placeholder: 'Ej.: Psicología' })}
         {txt('sector', 'Sector', { list: 'pd-sectors', placeholder: 'Ej.: Enfermería' })}
+        <label className="field">
+          <span>Categoría</span>
+          <select id="pd-cat" className="input" value={state.settings?.categorias?.[emp.legajo] || ''} onChange={(e) => {
+            const m = { ...(state.settings?.categorias || {}) };
+            if (e.target.value) m[emp.legajo] = e.target.value; else delete m[emp.legajo];
+            setSettings({ categorias: m });
+          }}>
+            <option value="">Automática ({categoriaAuto(emp)})</option>
+            <option value="Profesional">Profesional</option>
+            <option value="No profesional">No profesional</option>
+          </select>
+        </label>
         {txt('hireDate', 'Fecha de ingreso', { type: 'date', help: sen ? `Antigüedad: ${fmtSeniority(sen)}` : 'Se usa para la antigüedad y las vacaciones' })}
         {txt('exitDate', 'Fecha de baja', { type: 'date', help: 'Desde ese día deja de aparecer en Fichadas' })}
         <label className="field span2">

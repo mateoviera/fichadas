@@ -247,3 +247,13 @@ export function checkRequest(state, draft) {
 
 const fmtKey = (k) => k.split('-').reverse().join('/');
 const fmtNames = (legs, nameOf) => legs.map(nameOf).join(', ');
+
+// Categoría: la que se cargó a mano en la ficha (settings.categorias) o, si no hay, la sugerida por el puesto
+// (No profesional = cocina, limpieza, mucamos y enfermería; el resto, Profesional).
+const NO_PROF = ['cocina', 'limpieza', 'mucam', 'enfermer'];
+export function categoriaAuto(e) {
+  const p = (e?.position || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  if (!p) return 'Sin puesto';
+  return NO_PROF.some((k) => p.includes(k)) ? 'No profesional' : 'Profesional';
+}
+export const categoria = (e, state) => state?.settings?.categorias?.[e?.legajo] || categoriaAuto(e);
