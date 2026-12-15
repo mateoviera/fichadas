@@ -263,7 +263,7 @@ function SlotCard({ x, clash, nd, name, cronName, hours, onClick }) {
   if (x.state === 'hueco') sub = x.kind === 'need' ? (x.why === 'franco' ? `Franco de ${name(x.l)}, sin franquero` : x.why === 'baja' ? `Puesto vacante: ${name(x.l)} de baja` : `${name(x.l)} está en otro establecimiento`) : `${name(x.l)} · ${x.absent.toLowerCase()}`;
   else if (x.state === 'cub') sub = x.kind === 'need' ? `Cubre el franco de ${name(x.l)}` : `Cubre a ${name(x.l)} (${x.absent.toLowerCase()})`;
   else if (x.covering) sub = `Cubre el franco de ${name(x.covering.forL)}`;
-  else if (x.kind === 'refuerzo') sub = `Persona de más${x.ref.motivo ? ` · ${x.ref.motivo}` : ''} · ${compLabel(x.ref).toLowerCase()}`;
+  else if (x.kind === 'refuerzo') sub = `Persona de más${x.ref.motivo ? ` · ${x.ref.motivo}` : ''}`;
   else if (x.notes.length) sub = `📝 ${x.notes[x.notes.length - 1].nota}`;
   else sub = `Leg. ${x.worker} · ${hours.get(x.worker) || 0} h esta semana`;
   return (
@@ -762,7 +762,7 @@ function Sheet(props) {
     const h = Math.round((shiftMinutes(t) || 0) / 6) / 10;
     const sClash = f.who && t ? clashIn(workMap(state, date).get(f.who), t) : null;
     const sNd = f.who ? noDisponible(state, f.who, date) : '';
-    const n = { cron: rc.id, date, key: '', t, type: 'refuerzo', who: f.who, motivo: (f.motivo || '').trim(), comp: f.comp, ad: adSel(sug), h, nota: f.nota || '' };
+    const n = { cron: rc.id, date, key: '', t, type: 'refuerzo', who: f.who, motivo: (f.motivo || '').trim(), ad: adSel(sug), h, nota: f.nota || '' };
     body = (
       <div className="stack">
         <p className="muted small">Refuerzo: alguien de más en un turno (por ejemplo, hace falta un enfermero o cuidador más). No reemplaza a nadie.</p>
@@ -774,7 +774,7 @@ function Sheet(props) {
         {sNd && <div className="notice warn">⚠ {name(f.who)} ese día: {sNd}. No puede sumarse.</div>}
         {sClash && <div className="notice warn">⚠ {name(f.who)} ya trabaja {tLabel(sClash.t)} en {sClash.cron.name} ese día: no puede sumarse en ese horario.</div>}
         <label className="field"><span>Motivo (opcional)</span><input className="input" value={f.motivo || ''} onChange={(e) => set({ motivo: e.target.value })} placeholder="Ej.: paciente con contención, salida grupal" /></label>
-        {adicBox(sug)}
+        {adicBox(sug, false)}
         {f.who && t && <Preview n={n} />}
       </div>
     );
