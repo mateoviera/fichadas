@@ -8,7 +8,7 @@ import { todayKey, addDays } from '../lib/time.js';
 import {
   baseCoverage, SHIFTS, MOTIVOS, CUENTA, dow, mondayOf, weekNo, tLabel, cronDay, huecos, bajasEn, busyOn,
   francosAll, franqueros, weekHours, tRank, cronStart, cronWeek, novLine, novDate, isFq, rowOwner, rowHours, placesOn, recommendFor, cronFrom, overlaps, parseShift, isWeekly,
-  shiftMinutes, ADICIONALES, COMP, adSugeridos, adText, compLabel,
+  shiftMinutes, ADICIONALES, COMP, adSugeridos, adText, compLabel, workMap, clashIn,
 } from '../lib/cronograma.js';
 
 /** Otras celdas donde esa persona figura el mismo día (doble carga). */
@@ -187,6 +187,9 @@ export default function Cronogramas() {
 function DayView({ state, cron, day, today, name, cronName, hours, setSheet }) {
   const dd = cronDay(state, cron, day);
   const h = dd.items.filter((x) => x.state === 'hueco').length;
+  // Quien cubre o se suma y a esa hora ya trabaja en otro turno (figura en dos lugares a la vez).
+  const wm = useMemo(() => workMap(state, day), [state, day]);
+  const clashOf = (x) => (x.worker && (x.worker !== x.l || x.kind === 'refuerzo') ? clashIn((wm.get(x.worker) || []).filter((w) => !(w.off === 0 && w.cron.id === cron.id && w.t === x.t)), x.t) : null);
   const groups = new Map();
   dd.items.forEach((x) => { const k = x.t || '?'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); });
   return (
@@ -197,7 +200,7 @@ function DayView({ state, cron, day, today, name, cronName, hours, setSheet }) {
       {[...groups].map(([t, xs]) => (
         <div key={t}>
           <div className="cr-tlabel">{tLabel(t === '?' ? null : t)}</div>
-          {xs.map((x) => <SlotCard key={x.key} x={x} name={name} cronName={cronName} hours={hours} onClick={() => setSheet({ kind: 'menu', cron: cron.id, date: day, key: x.key })} />)}
+          {xs.map((x) => <SlotCard key={x.key} x={x} clash={clashOf(x)} name={name} cronName={cronName} hours={hours} onClick={() => setSheet({ kind: 'menu', cron: cron.id, date: day, key: x.key })} />)}
         </div>
       ))}
       <div className="cr-tlabel">De franco en {cron.name}</div>
@@ -243,8 +246,9 @@ function WeekList({ state, cron, days, today, name, cronName, setSheet }) {
   });
 }
 
-function SlotCard({ x, name, cronName, hours, onClick }) {
+function SlotCard({ x, clash, name, cronName, hours, onClick }) {
   const tags = [];
+  if (clash) tags.push(<span key="cl" className="pill bad" title="Elegí a otra persona">⚠ Ya trabaja {tLabel(clash.t)} en {clash.cron.name}</span>);
   if (x.state === 'hueco') tags.push(<span key="h" className="pill bad">Sin cubrir</span>);
   if (x.state === 'cub') tags.push(<span key="c" className="pill ok">Cubierto</span>);
   if (x.kind === 'franquero' || x.kind === 'extra') tags.push(<span key="f" className="pill fq">Franquero</span>);
@@ -528,9 +532,11 @@ function Editor(props) {
 
 /* ---------------- Ventanas ---------------- */
 
-function PersonPicker({ state, date, exclude = [], value, onPick, hours, onlyActive = true }) {
+// t: horario que se va a cubrir; quien ya trabaja en un horario que se pisa no se puede elegir. skip: el turno que se edita.
+function PersonPicker({ state, date, exclude = [], value, onPick, hours, onlyActive = true, t = '', skip }) {
   const [q, setQ] = useState('');
-  const busy = useMemo(() => busyOn(state, date), [state, date]);
+  const wm = useMemo(() => workMap(state, date, skip), [state, date, skip?.cron, skip?.key]);
+  const busy = useMemo(() => new Set([...wm].filter(([, ws]) => ws.some((w) => w.off === 0 && parseShift(w.t).length)).map(([l]) => l)), [wm]);
   const fr = francosAll(state, date).filter((o) => !exclude.includes(o.l) && !busy.has(o.l));
   const frSet = new Set(fr.map((o) => o.l));
   const fqs = franqueros(state).filter((l) => !frSet.has(l) && !busy.has(l) && !exclude.includes(l));
@@ -539,12 +545,20 @@ function PersonPicker({ state, date, exclude = [], value, onPick, hours, onlyAct
   const nm = (l) => state.employees[l]?.name || `Leg. ${l}`;
   const match = (l) => !q || fold(`${nm(l)} ${l}`).includes(fold(q));
   const cname = (id) => state.cronos.find((c) => c.id === id)?.name;
-  const row = (l, tag) => (match(l) ? (
-    <button key={l + tag} className="cr-person" aria-pressed={value === l} onClick={() => onPick(l)}>
-      <Avatar emp={{ legajo: l, name: nm(l) }} size={28} title="" />
-      <span>{nm(l)}<small>Leg. {l} · {tag}{hours ? ` · ${hours.get(l) || 0} h esta semana` : ''}</small></span>
-    </button>
-  ) : null);
+  const busyTag = (l) => {
+    const ws = (wm.get(l) || []).filter((w) => w.off === 0 && parseShift(w.t).length);
+    return ws.length ? `Trabaja ${ws.map((w) => `${tLabel(w.t)} en ${w.cron.name}`).join(' y ')}${t ? ' · haría doble turno' : ''}` : '';
+  };
+  const row = (l, tag) => {
+    if (!match(l)) return null;
+    const cl = t ? clashIn(wm.get(l), t) : null;
+    return (
+      <button key={l + tag} className={`cr-person ${cl ? 'off' : ''}`} aria-pressed={value === l} disabled={!!cl && value !== l} onClick={() => !cl && onPick(l)} title={cl ? 'Ya trabaja en ese horario' : undefined}>
+        <Avatar emp={{ legajo: l, name: nm(l) }} size={28} title="" />
+        <span>{nm(l)}<small>Leg. {l} · {cl ? `Ya trabaja ${tLabel(cl.t)} en ${cl.cron.name}${cl.off ? ' (desde el día anterior)' : ''}: no puede cubrir` : tag}{hours ? ` · ${hours.get(l) || 0} h esta semana` : ''}</small></span>
+      </button>
+    );
+  };
   return (
     <div className="stack" style={{ gap: 6 }}>
       <input className="input" placeholder="Buscar en Personal" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -554,7 +568,7 @@ function PersonPicker({ state, date, exclude = [], value, onPick, hours, onlyAct
         {fqs.length > 0 && <div className="cr-ptitle">Franqueros libres</div>}
         {fqs.map((l) => row(l, 'Franquero'))}
         <div className="cr-ptitle">Resto del personal</div>
-        {rest.map((l) => row(l, busy.has(l) ? 'Trabaja ese día' : state.employees[l]?.sector || 'Libre'))}
+        {rest.map((l) => row(l, busyTag(l) || state.employees[l]?.sector || 'Libre'))}
       </div>
     </div>
   );
@@ -676,18 +690,20 @@ function Sheet(props) {
   } else if (sheet.kind === 'cubrir' && x) {
     title = 'Cubrir turno';
     const covH = Math.round((shiftMinutes(x.t) || 480) / 6) / 10;
+    const clash = f.who ? clashIn(workMap(state, sheet.date, { cron: c.id, key: x.key }).get(f.who), x.t) : null;
     const motivo = x.absent && x.absent !== 'Franco' && x.absent !== 'De baja' && x.kind !== 'need' ? x.absent : x.kind === 'need' ? x.absent : f.motivo;
     body = (
       <div className="stack">{head}
         {x.absent ? <span className="pill bad" style={{ alignSelf: 'flex-start' }}>{x.kind === 'need' ? (x.why === 'franco' ? `Franco de ${name(x.l)}` : x.absent) : `Ausente: ${x.absent}`}</span> : <><div className="cr-lbl">¿Por qué no viene?</div><Opts list={MOTIVOS} value={f.motivo} onChange={(v) => set({ motivo: v })} /></>}
         <div className="cr-lbl">¿Quién cubre?</div>
-        <PersonPicker state={state} date={sheet.date} exclude={[x.l]} value={f.who} onPick={(l) => set({ who: l })} hours={hours} />
+        <PersonPicker state={state} date={sheet.date} exclude={[x.l]} value={f.who} onPick={(l) => set({ who: l })} hours={hours} t={x.t} skip={{ cron: c.id, key: x.key }} />
+        {clash && <div className="notice warn">⚠ {name(f.who)} ya trabaja {tLabel(clash.t)} en {clash.cron.name} ese día: no puede cubrir este turno. Elegí a otra persona.</div>}
         {adicBox(adSugeridos(state, sheet.date, x.t, f.who))}
         <div className="muted small">Cubre el turno completo: {covH} h.</div>{nota}
         {f.who && <Preview n={{ ...base, type: 'cobertura', who: f.who, forL: x.l, motivo: motivo || 'otro', comp: f.comp, ad: adSel(adSugeridos(state, sheet.date, x.t, f.who)), h: covH }} />}
       </div>
     );
-    foot = <button className="btn primary" disabled={!f.who || (!x.absent && !f.motivo)} onClick={() => {
+    foot = <button className="btn primary" disabled={!f.who || !!clash || (!x.absent && !f.motivo)} onClick={() => {
       removeCronoNov((n) => n.type === 'cobertura' && n.cron === c.id && n.date === sheet.date && n.key === x.key);
       if (!x.absent) addCronoNov({ ...base, type: 'ausencia', who: x.l, motivo: f.motivo });
       addCronoNov({ ...base, type: 'cobertura', who: f.who, forL: x.l, motivo: motivo || f.motivo, comp: f.comp, ad: adSel(adSugeridos(state, sheet.date, x.t, f.who)), h: covH });
@@ -727,6 +743,7 @@ function Sheet(props) {
     const t = f.t || '';
     const sug = adSugeridos(state, date, t, f.who);
     const h = Math.round((shiftMinutes(t) || 0) / 6) / 10;
+    const sClash = f.who && t ? clashIn(workMap(state, date).get(f.who), t) : null;
     const n = { cron: rc.id, date, key: '', t, type: 'refuerzo', who: f.who, motivo: (f.motivo || '').trim(), comp: f.comp, ad: adSel(sug), h, nota: f.nota || '' };
     body = (
       <div className="stack">
@@ -735,13 +752,14 @@ function Sheet(props) {
         <div className="cr-lbl">Día</div><Opts list={props.days.map((d) => `${DN[dow(d)]} ${dm(d)}`)} value={`${DN[dow(date)]} ${dm(date)}`} onChange={(v) => set({ date: props.days.find((d) => `${DN[dow(d)]} ${dm(d)}` === v) })} />
         <div className="cr-lbl">Horario</div><ShiftPick value={t} onChange={(v) => set({ t: v })} />
         <div className="cr-lbl">¿Quién se suma?</div>
-        <PersonPicker state={state} date={date} value={f.who} onPick={(l) => set({ who: l })} hours={hours} />
+        <PersonPicker state={state} date={date} value={f.who} onPick={(l) => set({ who: l })} hours={hours} t={t} />
+        {sClash && <div className="notice warn">⚠ {name(f.who)} ya trabaja {tLabel(sClash.t)} en {sClash.cron.name} ese día: no puede sumarse en ese horario.</div>}
         <label className="field"><span>Motivo (opcional)</span><input className="input" value={f.motivo || ''} onChange={(e) => set({ motivo: e.target.value })} placeholder="Ej.: paciente con contención, salida grupal" /></label>
         {adicBox(sug)}
         {f.who && t && <Preview n={n} />}
       </div>
     );
-    foot = <button className="btn primary" disabled={!f.who || !h} onClick={() => { addCronoNov(n); toast(`${name(f.who)} sumado a ${rc.name}`); close(); }}>Sumar persona</button>;
+    foot = <button className="btn primary" disabled={!f.who || !h || !!sClash} onClick={() => { addCronoNov(n); toast(`${name(f.who)} sumado a ${rc.name}`); close(); }}>Sumar persona</button>;
   } else if (sheet.kind === 'nota' && x) {
     title = 'Nota';
     body = <div className="stack">{head}<textarea className="input textarea" rows={3} value={f.nota || ''} onChange={(e) => set({ nota: e.target.value })} placeholder="Ej.: llegó 30 min tarde por el colectivo" /></div>;

@@ -214,6 +214,29 @@ export function bajasEn(state, cron, dk) {
   return [...ls];
 }
 
+/**
+ * Turnos de cada persona un día (y los de la noche anterior que terminan ese día), según los cronogramas con novedades.
+ * Map(legajo → [{ t, cron, off }]); off = -1440 para los turnos del día anterior. `skip` = { cron, key } no se cuenta
+ * (el turno que se está editando, así quien ya lo cubre no figura ocupado por ese mismo turno).
+ */
+export function workMap(state, dk, skip) {
+  const m = new Map();
+  for (const [d, off] of [[addDays(dk, -1), -1440], [dk, 0]]) for (const c of state.cronos || []) for (const x of cronDay(state, c, d).items) {
+    if (!x.worker) continue;
+    if (skip && off === 0 && c.id === skip.cron && x.key === skip.key) continue;
+    if (!m.has(x.worker)) m.set(x.worker, []);
+    m.get(x.worker).push({ t: x.t, cron: c, off });
+  }
+  return m;
+}
+/** El turno que ya tiene esa persona y se pisa con el horario `t` de ese día (null si no se pisa). */
+export function clashIn(list, t) {
+  const b = spans(t);
+  if (!b.length || !list) return null;
+  // Un franquero libre (sin horario ese día) no está ocupado.
+  return list.find((w) => { const a = spans(w.t); return a.some(([x, y]) => b.some(([u, v]) => x + w.off < v && u < y + w.off)); }) || null;
+}
+
 /** Quién trabaja (en cualquier cronograma) un día dado. */
 export function busyOn(state, dk) {
   const s = new Set();

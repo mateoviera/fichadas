@@ -207,3 +207,19 @@ test('cobertura con varios adicionales y compensación', () => {
   assert.equal(sum.nFra, 1);
   assert.equal(sum.aFra, 480);
 });
+
+test('cubrir: quien ya trabaja en un horario que se pisa no puede cubrir', async () => {
+  const { workMap, clashIn } = await import('../src/lib/cronograma.js');
+  const s = base();
+  const wm = workMap(s, '2026-12-01'); // martes, Semana 1
+  assert.ok(clashIn(wm.get('4'), '22 a 6')); // Noche Dani ya hace 22 a 6
+  assert.equal(clashIn(wm.get('4'), '14 a 22'), null); // otro horario: doble turno, se puede
+  assert.ok(clashIn(wm.get('1'), '9 a 13')); // Fija Ana hace 6 a 14
+  assert.ok(clashIn(workMap(s, '2026-12-02').get('4'), '6 a 14') === null); // la noche anterior termina a las 6
+  assert.ok(clashIn(workMap(s, '2026-12-02').get('4'), '5 a 13')); // se pisa con el final de la noche anterior
+  // El turno que se edita no cuenta: quien ya lo cubre no figura ocupado por ese mismo turno.
+  s.cronoNov.push({ id: 'a', type: 'ausencia', cron: 'A', date: '2026-12-01', key: 'r2', who: '4', motivo: 'Enfermedad' });
+  s.cronoNov.push({ id: 'c', type: 'cobertura', cron: 'A', date: '2026-12-01', key: 'r2', t: '22 a 6', who: '3', forL: '4', comp: 'paga', h: 8 });
+  assert.ok(clashIn(workMap(s, '2026-12-01').get('3'), '22 a 6'));
+  assert.equal(clashIn(workMap(s, '2026-12-01', { cron: 'A', key: 'r2' }).get('3'), '22 a 6'), null);
+});

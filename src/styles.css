@@ -1057,3 +1057,6 @@ kbd { font: 500 10.5px var(--font-mono); padding: 2px 5px; border-radius: 5px; b
 .cr-dayhead .cr-sumar { margin-left: auto; }
 .cr-card.ref { border-left: 3px solid var(--ok, #16a34a); }
 .cr-wlrow.ref { border-left: 3px solid var(--ok, #16a34a); }
+
+.cr-person.off { opacity: .55; cursor: not-allowed; }
+.cr-person.off small { color: var(--bad, #b42318); }
