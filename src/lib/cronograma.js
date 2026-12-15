@@ -422,7 +422,7 @@ export function novLine(n, name, cronName) {
   const t = n.t ? `${cronName(n.cron)} · ${tLabel(n.t)}` : cronName(n.cron);
   switch (n.type) {
     case 'cambio': return `Cambio de turno en ${cronName(n.a.cron)}: ${name(n.a.l)} (${n.a.date.slice(8)}/${n.a.date.slice(5, 7)}, ${tLabel(n.a.t)}) ⇄ ${name(n.b.l)} (${n.b.date.slice(8)}/${n.b.date.slice(5, 7)}, ${tLabel(n.b.t)})`;
-    case 'cobertura': return `${t}: cubrió ${name(n.who)} por ${name(n.forL)} (${(n.motivo || '').toLowerCase()}), ${n.h} h · ${compLabel(n).toLowerCase()}${n.ad?.length ? ` · ${adText(n.ad)}` : ''}`;
+    case 'cobertura': return `${t}: cubrió ${name(n.who)} por ${name(n.forL)} (${(n.motivo || '').toLowerCase()}), ${n.h} h${n.comp || n.cuenta ? ` · ${compLabel(n).toLowerCase()}` : ''}${n.ad?.length ? ` · ${adText(n.ad)}` : ''}`;
     case 'refuerzo': return `${t}: refuerzo de ${name(n.who)}${n.motivo ? ` (${n.motivo})` : ''}, ${n.h} h · ${compLabel(n).toLowerCase()}${n.ad?.length ? ` · ${adText(n.ad)}` : ''}`;
     case 'ausencia': return `${t}: faltó ${name(n.who)} (${(n.motivo || '').toLowerCase()})`;
     case 'extra': return `${t}: ${name(n.who)} hizo ${n.h} h extra · ${compLabel(n).toLowerCase()}${n.ad?.length ? ` · ${adText(n.ad)}` : ''}`;

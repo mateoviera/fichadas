@@ -638,7 +638,7 @@ function Sheet(props) {
   const go = (kind, extra = {}) => { setF({ h: 8, comp: 'paga' }); setSheet({ ...sheet, kind, ...extra }); };
   // Adicionales: se marcan varios. Noche, feriado y franco trabajado se sugieren solos (se pueden destildar); al 50 y al 100, nunca.
   const adSel = (sug) => ADICIONALES.map(([k]) => k).filter((k) => (f.ad?.[k] ?? sug.includes(k)));
-  const adicBox = (sug) => (
+  const adicBox = (sug, comp = true) => (
     <>
       <div className="cr-lbl">Adicionales <span className="muted">· se pueden marcar varios</span></div>
       <div className="cr-adic">
@@ -647,8 +647,8 @@ function Sheet(props) {
           return <label key={k} className={`cr-adck ${on ? 'on' : ''}`}><input type="checkbox" checked={on} onChange={(e) => set({ ad: { ...(f.ad || {}), [k]: e.target.checked } })} /><span>{lab}</span>{sug.includes(k) && <em>sugerido</em>}</label>;
         })}
       </div>
-      <div className="cr-lbl">Compensación</div>
-      <div className="seg cr-comp" role="group" aria-label="Compensación">{COMP.map(([k, lab]) => <button key={k} type="button" aria-pressed={f.comp === k} onClick={() => set({ comp: k })}>{lab}</button>)}</div>
+      {comp && <><div className="cr-lbl">Compensación</div>
+      <div className="seg cr-comp" role="group" aria-label="Compensación">{COMP.map(([k, lab]) => <button key={k} type="button" aria-pressed={f.comp === k} onClick={() => set({ comp: k })}>{lab}</button>)}</div></>}
     </>
   );
   const base = x && { cron: c.id, date: sheet.date, key: x.key, t: x.t, nota: f.nota || '' };
@@ -703,15 +703,15 @@ function Sheet(props) {
         <PersonPicker state={state} date={sheet.date} exclude={[x.l]} value={f.who} onPick={(l) => set({ who: l })} hours={hours} t={x.t} skip={{ cron: c.id, key: x.key }} />
         {ndW && <div className="notice warn">⚠ {name(f.who)} ese día: {ndW}. No puede cubrir; elegí a otra persona.</div>}
         {clash && <div className="notice warn">⚠ {name(f.who)} ya trabaja {tLabel(clash.t)} en {clash.cron.name} ese día: no puede cubrir este turno. Elegí a otra persona.</div>}
-        {adicBox(adSugeridos(state, sheet.date, x.t, f.who))}
+        {adicBox(adSugeridos(state, sheet.date, x.t, f.who), false)}
         <div className="muted small">Cubre el turno completo: {covH} h.</div>{nota}
-        {f.who && <Preview n={{ ...base, type: 'cobertura', who: f.who, forL: x.l, motivo: motivo || 'otro', comp: f.comp, ad: adSel(adSugeridos(state, sheet.date, x.t, f.who)), h: covH }} />}
+        {f.who && <Preview n={{ ...base, type: 'cobertura', who: f.who, forL: x.l, motivo: motivo || 'otro', ad: adSel(adSugeridos(state, sheet.date, x.t, f.who)), h: covH }} />}
       </div>
     );
     foot = <button className="btn primary" disabled={!f.who || !!clash || !!ndW || (!x.absent && !f.motivo)} onClick={() => {
       removeCronoNov((n) => n.type === 'cobertura' && n.cron === c.id && n.date === sheet.date && n.key === x.key);
       if (!x.absent) addCronoNov({ ...base, type: 'ausencia', who: x.l, motivo: f.motivo });
-      addCronoNov({ ...base, type: 'cobertura', who: f.who, forL: x.l, motivo: motivo || f.motivo, comp: f.comp, ad: adSel(adSugeridos(state, sheet.date, x.t, f.who)), h: covH });
+      addCronoNov({ ...base, type: 'cobertura', who: f.who, forL: x.l, motivo: motivo || f.motivo, ad: adSel(adSugeridos(state, sheet.date, x.t, f.who)), h: covH });
       toast(`Cubre ${name(f.who)}`); close();
     }}>Guardar cobertura</button>;
   } else if (sheet.kind === 'cambio' && x) {
