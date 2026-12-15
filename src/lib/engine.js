@@ -92,6 +92,8 @@ function instancesForDay(schedule, dk) {
       overnight: endOffset(b) > 0,
       // Partes del turno que son «de más» (coberturas u horas extra cargadas en el cronograma): { min, cuenta }.
       dm: b.dm || [],
+      // Adicionales marcados en el cronograma (al 50, al 100, noche, feriado, franco trabajado): { min, ad: [...], n }.
+      ad: b.ad || [],
     });
   });
   if (dayCache.size > 20000) dayCache.clear();
@@ -391,7 +393,7 @@ function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, out
   // El franco compensatorio no es falta, pero descuenta el turno que no se trabajó (devuelve un franco a favor).
   const fc = !!(leave && leave.type === FRANCO_COMP);
   const excused = absent && (holiday || (leave && !fc));
-  const bal = { credit: 0, pagar: 0, franco: 0, dev: 0, sinComp: 0, extraDm: 0, nPagar: 0, nFranco: 0, nDev: 0, nSin: 0, extraShift: 0, nDoble: 0, fc: absent && fc && !holiday ? 1 : 0, fueraMin: 0, nFuera: 0, fueraExtra: 0 };
+  const bal = { credit: 0, pagar: 0, franco: 0, dev: 0, sinComp: 0, extraDm: 0, nPagar: 0, nFranco: 0, nDev: 0, nSin: 0, extraShift: 0, nDoble: 0, fc: absent && fc && !holiday ? 1 : 0, fueraMin: 0, nFuera: 0, fueraExtra: 0, a50: 0, a100: 0, aNoche: 0, aFer: 0, aFra: 0, nFra: 0 };
   if (outside) {
     // Trabajó fuera de su horario (ej. una cobertura sin cargar): cada 8 h son un turno de más; el resto, horas extra.
     bal.nFuera = Math.floor(workedMin / FULL_SHIFT);
@@ -413,7 +415,18 @@ function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, out
     const shift = ownMin || durMin;
     const loose = extraMin + earlyArrMin;
     if (shift >= FULL_SHIFT && loose >= shift) { bal.nDoble = Math.floor(loose / shift); bal.extraShift = bal.nDoble * shift; }
+    // Adicionales cargados en el cronograma: se informan aparte (no cambian la diferencia).
+    for (const a of inst.ad || []) {
+      const m = Math.min(a.min, workedMin || a.min);
+      if (a.ad.includes('50')) bal.a50 += m;
+      if (a.ad.includes('100')) bal.a100 += m;
+      if (a.ad.includes('noche')) bal.aNoche += m;
+      if (a.ad.includes('feriado') && !holiday) bal.aFer += m;
+      if (a.ad.includes('franco')) { bal.aFra += m; bal.nFra += a.n ?? 1; }
+    }
   }
+  // Feriado trabajado: si fichó un día feriado cuenta solo, aunque no se haya cargado en el cronograma.
+  if (holiday && complete) bal.aFer += workedMin;
   return {
     key: inst ? inst.key : `x${(entry || exit).t}`,
     date,
@@ -478,11 +491,13 @@ export function summarize(rows) {
     }
     if (r.bal) for (const k of BAL_KEYS) s[k] += r.bal[k];
   }
+  // Feriados trabajados: días distintos (un turno cortado son dos filas del mismo día).
+  s.nFer = new Set(rows.filter((r) => r.bal?.aFer > 0).map((r) => r.date)).size;
   s.cumplimiento = s.evaluables ? Math.round((s.ok / s.evaluables) * 100) : null;
   return balance(s);
 }
 
-const BAL_KEYS = ['credit', 'pagar', 'franco', 'dev', 'sinComp', 'extraDm', 'nPagar', 'nFranco', 'nDev', 'nSin', 'extraShift', 'nDoble', 'fc', 'fueraMin', 'nFuera', 'fueraExtra'];
+const BAL_KEYS = ['credit', 'pagar', 'franco', 'dev', 'sinComp', 'extraDm', 'nPagar', 'nFranco', 'nDev', 'nSin', 'extraShift', 'nDoble', 'fc', 'fueraMin', 'nFuera', 'fueraExtra', 'a50', 'a100', 'aNoche', 'aFer', 'aFra', 'nFra'];
 
 /**
  * Las tres cifras del resumen (se recalculan si cambia lo esperado, como en los rotativos):

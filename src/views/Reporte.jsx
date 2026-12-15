@@ -252,6 +252,7 @@ function EmployeeBlock({ x, open, onToggle, onDetail, onPrint, state }) {
             {sch && <Figure title="Diferencia" value={`${fmtSigned(s.diferencia)} h`} tone={s.diferencia < 0 ? 'bad-text' : s.diferencia > 0 ? 'ok-text' : ''} rows={bd.dif} />}
             {sch && <Figure title="Horas no cumplidas" value={`${s.noCumplidas > 0 ? '−' : ''}${fmtDuration(s.noCumplidas)} h`} tone={s.noCumplidas > 0 ? 'warn-text' : ''} rows={bd.nc} />}
             <Figure title="Horas extra" value={`${fmtDuration(s.horasExtra)} h`} tone={s.horasExtra > 0 ? 'info-text' : ''} rows={bd.ext} />
+            {bd.ad.length > 0 && <Figure title="Adicionales" value={bd.ad.length === 1 ? bd.ad[0].value : `${bd.ad.length} conceptos`} rows={bd.ad} />}
           </div>
           {s.devSobrante > 0 && <p className="emp-note">{fmtDuration(s.devSobrante)} h de devolución de horas no tenían nada que saldar en este período.</p>}
           <div className="table-wrap">

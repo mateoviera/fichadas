@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { weekNo, parseShift, cronDay, cronoSchedules, autoPlan, baseCoverage, recommendFor, overlaps, rowHours } from '../src/lib/cronograma.js';
-import { analyzeEmployee } from '../src/lib/engine.js';
+import { analyzeEmployee, summarize } from '../src/lib/engine.js';
 import { toTs } from '../src/lib/time.js';
 
 const emp = (legajo, name) => [legajo, { legajo, name }];
@@ -146,4 +146,64 @@ test('cada 15 días: guardia de fin de semana por medio (ficha y cronograma)', a
   const rows = Array.isArray(res) ? res : res.rows;
   const shifts = rows.filter((x) => x.inst).map((x) => x.date);
   assert.deepEqual(shifts, ['2026-12-11', '2026-12-25']);
+});
+
+test('refuerzo: persona de más en un turno, con adicionales que Fichadas informa aparte', () => {
+  const s = base();
+  s.holidays = [{ date: '2026-12-01', name: 'Inmaculada Concepción' }];
+  s.cronoNov.push({ id: 'rf', type: 'refuerzo', cron: 'A', date: '2026-12-01', key: '', t: '22 a 6', who: '3', motivo: 'Paciente con contención', comp: 'paga', ad: ['100', 'noche', 'feriado'], h: 8 });
+  const day = cronDay(s, s.cronos[0], '2026-12-01');
+  const ref = day.items.find((x) => x.kind === 'refuerzo');
+  assert.equal(ref.worker, '3');
+  assert.equal(day.items.find((x) => x.key === 'r2').worker, '4'); // no reemplaza a nadie
+  const sch = cronoSchedules(s, '2026-12-01', '2026-12-01');
+  const o = sch.get('3');
+  assert.equal(o.tags['2026-12-01'][0].type, 'refuerzo');
+  const rows = analyzeEmployee({
+    punches: [{ e: 'x', t: toTs(2026, 12, 1, 22, 0) }, { e: 'x', t: toTs(2026, 12, 2, 6, 0) }],
+    schedule: { id: 'c2', type: 'cronograma', byDate: o.byDate },
+    holidays: new Map([['2026-12-01', 'Inmaculada Concepción']]),
+    from: '2026-12-01', to: '2026-12-01',
+  });
+  const sum = summarize(rows);
+  assert.equal(sum.nPagar, 1); // turno de más, se paga
+  assert.equal(sum.a100, 480);
+  assert.equal(sum.aNoche, 480);
+  assert.equal(sum.nFer, 1);
+  assert.equal(sum.aFer, 480);
+  assert.equal(sum.a50, 0);
+});
+
+test('feriado trabajado: cuenta solo si fichó un feriado, aunque no esté cargado en el cronograma', () => {
+  const s = base();
+  const sch = cronoSchedules(s, '2026-12-01', '2026-12-01');
+  const rows = analyzeEmployee({
+    punches: [{ e: 'x', t: toTs(2026, 12, 1, 6, 0) }, { e: 'x', t: toTs(2026, 12, 1, 14, 0) }],
+    schedule: { id: 'c3', type: 'cronograma', byDate: sch.get('1').byDate },
+    holidays: new Map([['2026-12-01', 'Feriado']]),
+    from: '2026-12-01', to: '2026-12-01',
+  });
+  const sum = summarize(rows);
+  assert.equal(sum.nFer, 1);
+  assert.equal(sum.aFer, 480);
+  assert.equal(sum.a100, 0); // al 50 / al 100 nunca se ponen solos
+});
+
+test('cobertura con varios adicionales y compensación', () => {
+  const s = base();
+  s.cronoNov.push({ id: 'a', type: 'ausencia', cron: 'A', date: '2026-12-02', key: 'r1', t: '6 a 14', who: '1', motivo: 'Enfermedad' });
+  s.cronoNov.push({ id: 'c', type: 'cobertura', cron: 'A', date: '2026-12-02', key: 'r1', t: '6 a 14', who: '3', forL: '1', motivo: 'Enfermedad', comp: 'dev', ad: ['50', 'franco'], h: 8 });
+  const o = cronoSchedules(s, '2026-12-02', '2026-12-02').get('3');
+  const b = o.byDate['2026-12-02'][0];
+  assert.equal(b.dm[0].cuenta, 'Devolución de horas');
+  assert.deepEqual(b.ad[0].ad, ['50', 'franco']);
+  const rows = analyzeEmployee({
+    punches: [{ e: 'x', t: toTs(2026, 12, 2, 6, 0) }, { e: 'x', t: toTs(2026, 12, 2, 14, 0) }],
+    schedule: { id: 'c4', type: 'cronograma', byDate: o.byDate },
+    from: '2026-12-02', to: '2026-12-02',
+  });
+  const sum = summarize(rows);
+  assert.equal(sum.a50, 480);
+  assert.equal(sum.nFra, 1);
+  assert.equal(sum.aFra, 480);
 });

@@ -8,6 +8,24 @@ export const DEFAULT_CYCLE_START = '2026-11-30'; // lunes de una Semana 1 (se pu
 export const SHIFTS = ['6 a 14', '14 a 22', '22 a 6', '9 a 13 y 17 a 21', '8 a 16'];
 export const MOTIVOS = ['Enfermedad', 'Falta con aviso', 'Falta sin aviso', 'Trámite', 'Día particular', 'Otro'];
 export const CUENTA = ['Horas extra', 'Franco trabajado', 'Devolución de horas', 'Sin compensación'];
+/** Adicionales de una cobertura, horas extra o refuerzo: se pueden marcar varios juntos. */
+export const ADICIONALES = [['50', 'Hora al 50'], ['100', 'Hora al 100'], ['noche', 'Noche'], ['feriado', 'Feriado trabajado'], ['franco', 'Franco trabajado']];
+const AD_SHORT = { 50: 'al 50', 100: 'al 100', noche: 'noche', feriado: 'feriado trabajado', franco: 'franco trabajado' };
+/** Compensación: una sola. `cuenta` es cómo la toma Fichadas en la diferencia. */
+export const COMP = [['paga', 'Se paga', 'Horas extra'], ['dev', 'Devolución de horas', 'Devolución de horas'], ['sin', 'Sin compensación', 'Sin compensación']];
+/** Cómo se cuenta una novedad en la diferencia (las viejas guardaban `cuenta`; las nuevas, `comp`). */
+export const novCuenta = (n) => (n?.comp ? COMP.find((c) => c[0] === n.comp)?.[2] : n?.cuenta) || 'Horas extra';
+export const compLabel = (n) => (n?.comp ? COMP.find((c) => c[0] === n.comp)?.[1] : n?.cuenta) || 'Se paga';
+/** «al 100 · noche · feriado trabajado» (en el orden de ADICIONALES). */
+export const adText = (ad) => ADICIONALES.map(([k]) => k).filter((k) => (ad || []).includes(k)).map((k) => AD_SHORT[k]).join(' · ');
+/** Adicionales que se sugieren solos (nunca al 50 ni al 100): noche si el turno es de 22 a 6, feriado y franco trabajado. */
+export function adSugeridos(state, dk, t, who) {
+  const out = [];
+  if (/\b22\s*a\s*0?6\b/.test(t || '')) out.push('noche');
+  if ((state.holidays || []).some((h) => h.date === dk)) out.push('feriado');
+  if (who && francosAll(state, dk).some((f) => f.l === who)) out.push('franco');
+  return out;
+}
 export const PATTERNS = [['Sáb y dom', [5, 6]], ['Dom y lun', [6, 0]], ['Lun y mar', [0, 1]], ['Mar y mié', [1, 2]], ['Mié y jue', [2, 3]], ['Jue y vie', [3, 4]], ['Vie y sáb', [4, 5]], ['Solo dom', [6]]];
 const TORDER = ['6 a 14', '8 a 16', '9 a 13 y 17 a 21', '14 a 22', '22 a 6'];
 
@@ -171,7 +189,11 @@ export function cronDay(state, cron, dk) {
     const ns = nv(n.key), cover = ns.find((x) => x.type === 'cobertura');
     items.push({ key: n.key, t: n.t, l: n.forL, worker: cover?.who || null, state: cover ? 'cub' : 'hueco', absent: n.why === 'franco' ? 'Franco' : n.why === 'baja' ? 'De baja' : 'En otro establecimiento', why: n.why, cover, extras: [], notes: ns.filter((x) => x.type === 'nota'), kind: 'need' });
   });
-  items.sort((x, y) => tRank(x.t) - tRank(y.t));
+  // Refuerzos: alguien de más en un turno (no reemplaza a nadie).
+  nov.filter((n) => n.type === 'refuerzo' && n.date === dk).forEach((n) => {
+    items.push({ key: `ref:${n.id}`, t: n.t, l: n.who, worker: n.who, state: 'ok', absent: '', kind: 'refuerzo', ref: n, extras: [], notes: [] });
+  });
+  items.sort((x, y) => tRank(x.t) - tRank(y.t) || (x.kind === 'refuerzo') - (y.kind === 'refuerzo'));
   const wk = cronWeek(state, cron, dk), d = dow(dk);
   const francos = [...new Set([
     ...b.needs.filter((n) => n.why === 'franco').map((n) => n.forL),
@@ -253,10 +275,11 @@ export function cronoSchedules(state, from, to) {
     return o;
   };
   // cuenta: si el turno es «de más» (cobertura u horas extra), cómo se cuenta; full: si es un turno completo.
-  const add = (l, dk, blocks, est, name, more) => {
+  // ad: adicionales marcados (al 50, al 100, noche, feriado, franco trabajado), se informan aparte en Fichadas.
+  const add = (l, dk, blocks, est, name, more, ad) => {
     if (!l || !blocks.length) return;
     const o = get(l, name);
-    (o.byDate[dk] ||= []).push(...blocks.map((b, i) => ({ ...b, est: est || '', dm: more ? [{ min: span(b), cuenta: more.cuenta, full: more.full, n: i ? 0 : 1 }] : [] })));
+    (o.byDate[dk] ||= []).push(...blocks.map((b, i) => ({ ...b, est: est || '', dm: more ? [{ min: span(b), cuenta: more.cuenta, full: more.full, n: i ? 0 : 1 }] : [], ad: ad?.length ? [{ min: span(b), ad, n: i ? 0 : 1 }] : [] })));
   };
   const tag = (l, dk, t) => { if (l) (get(l).tags[dk] ||= []).push(t); };
   for (const dk of eachDay(addDays(from, -1), to)) {
@@ -267,22 +290,29 @@ export function cronoSchedules(state, from, to) {
       const blocks = parseShift(x.t);
       if (!blocks.length) continue;
       const est = c.est;
+      if (x.kind === 'refuerzo') {
+        const cuenta = novCuenta(x.ref);
+        add(x.worker, dk, blocks, est, c.name, { cuenta, full: true }, x.ref.ad);
+        tag(x.worker, dk, { type: 'refuerzo', cron: c.name, ad: x.ref.ad || [], cuenta, motivo: x.ref.motivo || '', est, t: x.t });
+        continue;
+      }
       // El titular conserva su turno aunque falte: Fichadas lo muestra como licencia o ausencia.
       if (x.kind !== 'need') add(x.l, dk, blocks, est, c.name);
       if (x.swap) tag(x.l, dk, { type: 'cambio', with: x.swap.a.l === x.l ? x.swap.b.l : x.swap.a.l, est, t: x.t });
       if (x.worker && x.worker !== x.l) {
         const regular = free.has(x.worker);
-        const cuenta = regular ? '' : x.cover?.cuenta || 'Horas extra';
-        add(x.worker, dk, blocks, est, c.name, regular ? null : { cuenta, full: true });
-        tag(x.worker, dk, { type: 'cubrio', forL: x.l, cuenta, motivo: x.absent, est, t: x.t });
+        const cuenta = regular ? '' : novCuenta(x.cover);
+        const ad = x.cover?.ad || [];
+        add(x.worker, dk, blocks, est, c.name, regular ? null : { cuenta, full: true }, ad);
+        tag(x.worker, dk, { type: 'cubrio', forL: x.l, cuenta, ad, motivo: x.absent, est, t: x.t });
         if (x.kind !== 'need') tag(x.l, dk, { type: 'cubierto', by: x.worker, motivo: x.absent, est, t: x.t });
       }
       for (const e of x.extras) {
         const last = blocks[blocks.length - 1];
         const endH = Number(last.end.slice(0, 2)), endM = last.end.slice(3);
-        const cuenta = e.cuenta || 'Horas extra';
-        add(e.who, dk, [{ start: last.end, end: `${String((endH + e.h) % 24).padStart(2, '0')}:${endM}` }], est, c.name, { cuenta, full: e.h * 60 >= 480 });
-        tag(e.who, dk, { type: 'extra', h: e.h, cuenta, est, t: x.t });
+        const cuenta = novCuenta(e);
+        add(e.who, dk, [{ start: last.end, end: `${String((endH + e.h) % 24).padStart(2, '0')}:${endM}` }], est, c.name, { cuenta, full: e.h * 60 >= 480 }, e.ad);
+        tag(e.who, dk, { type: 'extra', h: e.h, cuenta, ad: e.ad || [], est, t: x.t });
       }
     }
   }
@@ -299,12 +329,13 @@ export function cronoSchedules(state, from, to) {
           // Turnos superpuestos (ej. figura dos veces el mismo): solo se suma la parte que no se pisa.
           const extra = Math.max(0, b.e - last.e);
           if (extra) last.dm = [...last.dm, ...b.dm.map((x) => ({ ...x, min: Math.min(x.min, extra) }))];
+          if (extra) last.ad = [...(last.ad || []), ...(b.ad || []).map((x) => ({ ...x, min: Math.min(x.min, extra) }))];
           last.e = Math.max(last.e, b.e);
           continue;
         }
         merged.push({ ...b });
       }
-      o.byDate[dk] = merged.map((b) => ({ start: b.start, end: `${String(Math.floor((b.e % 1440) / 60)).padStart(2, '0')}:${String(b.e % 60).padStart(2, '0')}`, endDays: b.e > 1440 ? Math.floor(b.e / 1440) || 1 : 0, est: b.est, dm: b.dm }));
+      o.byDate[dk] = merged.map((b) => ({ start: b.start, end: `${String(Math.floor((b.e % 1440) / 60)).padStart(2, '0')}:${String(b.e % 60).padStart(2, '0')}`, endDays: b.e > 1440 ? Math.floor(b.e / 1440) || 1 : 0, est: b.est, dm: b.dm, ad: b.ad || [] }));
     }
   }
   return out;
@@ -354,9 +385,10 @@ export function novLine(n, name, cronName) {
   const t = n.t ? `${cronName(n.cron)} · ${tLabel(n.t)}` : cronName(n.cron);
   switch (n.type) {
     case 'cambio': return `Cambio de turno en ${cronName(n.a.cron)}: ${name(n.a.l)} (${n.a.date.slice(8)}/${n.a.date.slice(5, 7)}, ${tLabel(n.a.t)}) ⇄ ${name(n.b.l)} (${n.b.date.slice(8)}/${n.b.date.slice(5, 7)}, ${tLabel(n.b.t)})`;
-    case 'cobertura': return `${t}: cubrió ${name(n.who)} por ${name(n.forL)} (${(n.motivo || '').toLowerCase()}), ${n.h} h · ${(n.cuenta || '').toLowerCase()}`;
+    case 'cobertura': return `${t}: cubrió ${name(n.who)} por ${name(n.forL)} (${(n.motivo || '').toLowerCase()}), ${n.h} h · ${compLabel(n).toLowerCase()}${n.ad?.length ? ` · ${adText(n.ad)}` : ''}`;
+    case 'refuerzo': return `${t}: refuerzo de ${name(n.who)}${n.motivo ? ` (${n.motivo})` : ''}, ${n.h} h · ${compLabel(n).toLowerCase()}${n.ad?.length ? ` · ${adText(n.ad)}` : ''}`;
     case 'ausencia': return `${t}: faltó ${name(n.who)} (${(n.motivo || '').toLowerCase()})`;
-    case 'extra': return `${t}: ${name(n.who)} hizo ${n.h} h extra · ${(n.cuenta || '').toLowerCase()}`;
+    case 'extra': return `${t}: ${name(n.who)} hizo ${n.h} h extra · ${compLabel(n).toLowerCase()}${n.ad?.length ? ` · ${adText(n.ad)}` : ''}`;
     default: return `${t}: ${n.nota}`;
   }
 }

@@ -60,10 +60,11 @@ export default function Planilla({ items, state, from, to, estId }) {
                 {sch && <Total label="Diferencia" value={fmtSigned(s.diferencia)} bad={s.diferencia < 0} rows={bd.dif} />}
                 {sch && <Total label="Horas no cumplidas" value={fmtDuration(s.noCumplidas)} bad={s.noCumplidas > 0} rows={bd.nc} />}
                 <Total label="Horas extra" value={fmtDuration(s.horasExtra)} rows={bd.ext} />
+                {bd.ad.length > 0 && <Total label="Adicionales" value={bd.ad.length === 1 ? bd.ad[0].value : `${bd.ad.length} conceptos`} rows={bd.ad} />}
               </div>
             );
           })()}
-          <p className="sheet-note">(M) fichada cargada a mano · (+1) egreso al día siguiente · Diferencia: turnos completos de más menos faltas sin aviso, turnos sin fichada completa y francos compensatorios. Horas no cumplidas: llegadas tarde y salidas anticipadas. Horas extra: llegadas tempranas y salidas extendidas.</p>
+          <p className="sheet-note">(M) fichada cargada a mano · (+1) egreso al día siguiente · Diferencia: turnos completos de más menos faltas sin aviso, turnos sin fichada completa y francos compensatorios. Horas no cumplidas: llegadas tarde y salidas anticipadas. Horas extra: llegadas tempranas y salidas extendidas. Adicionales: horas al 50, al 100 y de noche, feriados y francos trabajados (se informan aparte, no cambian la diferencia).</p>
         </article>
       ))}
     </div>

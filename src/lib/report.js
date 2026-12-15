@@ -2,7 +2,7 @@ import { analyzeEmployee, summarize, balance, rotativoQuota, ISSUE_LABELS, INFO_
 import { fold } from './text.js';
 import { punchesByLegajo } from './store.js';
 import { isFullDay } from './personal.js';
-import { cronoSchedules, cronoLeaves } from './cronograma.js';
+import { cronoSchedules, cronoLeaves, adText, parseShift } from './cronograma.js';
 import { DAY, keyToTs, dateKey, fmtTime, fmtDate, fmtDuration, WEEKDAYS_SHORT, weekday, eachDay, addDays } from './time.js';
 
 const eachDayIn = (a, b, from, to) => (a > to || b < from ? [] : eachDay(a < from ? from : a, b > to ? to : b));
@@ -85,14 +85,17 @@ export function computeReport(state, { from, to, estId = '', sector = '', q = ''
     if (estId) rows = rows.filter((r) => !r.est || r.est === estId);
     // Coberturas, cambios y horas extra del cronograma: se muestran en el turno de ese día.
     const tags = cs?.tags || {};
-    const tagged = new Set();
-    for (const r of rows) {
-      r.tags = [];
-      if (!tags[r.date] || tagged.has(r.date) || !r.inst) continue;
-      r.tags = tags[r.date];
-      tagged.add(r.date);
+    // Cada etiqueta va al turno de ese horario (ej. un refuerzo de 22 a 6 en un día que también tiene 8 a 16); si no, al primero del día.
+    for (const r of rows) r.tags = [];
+    for (const [dk, ts] of Object.entries(tags)) {
+      const day = rows.filter((r) => r.date === dk);
+      const withInst = day.filter((r) => r.inst);
+      for (const t of ts) {
+        const st = parseShift(t.t)[0]?.start;
+        const r = (st && withInst.find((x) => x.inst.label.startsWith(st))) || withInst[0] || day[0];
+        if (r) r.tags.push(t);
+      }
     }
-    for (const r of rows) if (!r.inst && tags[r.date] && !tagged.has(r.date)) { r.tags = tags[r.date]; tagged.add(r.date); }
     const summary = summarize(rows);
     const rot = V ? ficha?.type === 'rotativo' && ficha : sch?.type === 'rotativo' && sch;
     if (rot) {
@@ -168,6 +171,7 @@ export function buildExportSheets(report, state) {
     'Turnos que le tocaban', 'Turnos completos', 'Turnos de más', 'Turnos de más a pagar', 'Francos a favor', 'Francos compensatorios', 'Diferencia (h)',
     'Días con llegada tarde', 'Llegadas tarde (h)', 'Días con salida anticipada', 'Salidas anticipadas (h)', 'Horas no cumplidas (h)',
     'Días con salida extendida', 'Salidas extendidas (h)', 'Días con llegada temprana', 'Llegadas tempranas (h)', 'Horas extra (h)',
+    'Horas al 50 (h)', 'Horas al 100 (h)', 'Horas de noche (h)', 'Feriados trabajados', 'Feriados trabajados (h)', 'Francos trabajados', 'Francos trabajados (h)',
   ]];
   const h = (m) => Math.round((m / 60) * 100) / 100;
   for (const { emp, sch, rows, summary: s } of report.list) {
@@ -177,6 +181,7 @@ export function buildExportSheets(report, state) {
       s.nTocan, s.nCompletos, s.nPagar + s.nFranco + s.nDoble + s.nFuera, s.nPagar + s.nDoble + s.nFuera, s.nFranco, s.fc, sch ? h(s.diferencia) : '',
       s.dTarde, h(s.ncTarde), s.dAnt, h(s.ncAnt), sch ? h(s.noCumplidas) : '',
       s.dExt, h(s.extra), s.dTemp, h(s.temprano), h(s.horasExtra),
+      h(s.a50 || 0), h(s.a100 || 0), h(s.aNoche || 0), s.nFer || 0, h(s.aFer || 0), s.nFra || 0, h(s.aFra || 0),
     ]);
     for (const r of rows) {
       const obs = [...(r.tags || []).map((t) => tagText(t, state).text.replace(/^\S+ /, '')), rowObs(r)].filter(Boolean).join(' · ');
@@ -200,13 +205,15 @@ const shortName = (state, l) => { const n = state.employees[l]?.name || `Leg. ${
  */
 export function tagText(t, state) {
   const est = state.establishments[t.est]?.name || '';
+  const ad = t.ad?.length ? ` · ${adText(t.ad)}` : '';
   const where = [est, t.t ? `turno ${t.t} h` : ''].filter(Boolean).join(' · ');
   const full = (l) => state.employees[l]?.name || `Leg. ${l}`;
   switch (t.type) {
-    case 'cubrio': return { kind: 'cov', text: `🔁 Cubrió a ${shortName(state, t.forL)}${t.cuenta ? ` · ${t.cuenta}` : ''}`, title: `Cubrió a ${full(t.forL)}${t.motivo ? ` (${t.motivo.toLowerCase()})` : ''}${where ? ` · ${where}` : ''}${t.cuenta ? ` · se cuenta como ${t.cuenta.toLowerCase()}` : ' · era su día de franquero'}` };
+    case 'cubrio': return { kind: 'cov', text: `🔁 Cubrió a ${shortName(state, t.forL)}${t.cuenta ? ` · ${t.cuenta}` : ''}${ad}`, title: `Cubrió a ${full(t.forL)}${t.motivo ? ` (${t.motivo.toLowerCase()})` : ''}${where ? ` · ${where}` : ''}${t.cuenta ? ` · se cuenta como ${t.cuenta.toLowerCase()}` : ' · era su día de franquero'}${ad}` };
+    case 'refuerzo': return { kind: 'cov', text: `➕ Refuerzo en ${t.cron || est}${ad}`, title: `Refuerzo (persona de más) en ${t.cron || est}${t.motivo ? ` (${t.motivo})` : ''}${where ? ` · ${where}` : ''} · se cuenta como ${(t.cuenta || 'horas extra').toLowerCase()}${ad}` };
     case 'cubierto': return { kind: 'cov', text: `🔁 Cubierto por ${shortName(state, t.by)}`, title: `Lo cubrió ${full(t.by)}${t.motivo ? ` (${t.motivo.toLowerCase()})` : ''}${where ? ` · ${where}` : ''}` };
     case 'cambio': return { kind: 'swap', text: `⇄ Cambió turno con ${shortName(state, t.with)}`, title: `Cambio de turno con ${full(t.with)}${where ? ` · ${where}` : ''}` };
-    default: return { kind: 'cov', text: `⏱ +${t.h} h extra · ${t.cuenta}`, title: `${t.h} h extra cargadas en el cronograma${est ? ` · ${est}` : ''} · se cuentan como ${t.cuenta.toLowerCase()}` };
+    default: return { kind: 'cov', text: `⏱ +${t.h} h extra · ${t.cuenta}${ad}`, title: `${t.h} h extra cargadas en el cronograma${est ? ` · ${est}` : ''} · se cuentan como ${t.cuenta.toLowerCase()}${ad}` };
   }
 }
 
@@ -251,8 +258,15 @@ export function breakdown(s) {
     { label: 'Debía trabajar', value: hm(s.expected), hide: !s.expected },
     { label: 'Cupo del mes', value: s.quota ? `${T(s.quota.days)} × ${hm(s.quota.shiftMin)} h` : '', muted: true, hide: !s.quota },
   ];
+  const ad = [
+    { label: 'Horas al 50', value: hm(s.a50 || 0), hide: !s.a50 },
+    { label: 'Horas al 100', value: hm(s.a100 || 0), hide: !s.a100 },
+    { label: 'Horas de noche', value: hm(s.aNoche || 0), hide: !s.aNoche },
+    { label: 'Feriados trabajados', value: `${days(s.nFer || 0)} · ${hm(s.aFer || 0)}`, hide: !s.aFer },
+    { label: 'Francos trabajados', value: `${s.nFra || 0} · ${hm(s.aFra || 0)}`, hide: !s.aFra },
+  ];
   const clean = (a) => a.filter((r) => !r.hide);
-  return { dif: clean(dif), nc: clean(nc), ext: clean(ext), trab: clean(trab) };
+  return { dif: clean(dif), nc: clean(nc), ext: clean(ext), trab: clean(trab), ad: clean(ad) };
 }
 
 /** Desglose en una línea (planilla impresa): «Turnos que le tocaban 23 · Turnos completos 19 · …». */
