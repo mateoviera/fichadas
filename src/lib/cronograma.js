@@ -225,9 +225,23 @@ export function workMap(state, dk, skip) {
     if (!x.worker) continue;
     if (skip && off === 0 && c.id === skip.cron && x.key === skip.key) continue;
     if (!m.has(x.worker)) m.set(x.worker, []);
-    m.get(x.worker).push({ t: x.t, cron: c, off });
+    m.get(x.worker).push({ t: x.t, cron: c, off, key: x.key });
   }
   return m;
+}
+/** Por qué esa persona no puede trabajar ese día: licencia aprobada (vacaciones, licencia médica…) o ausencia marcada. '' si está disponible. */
+export function noDisponible(state, l, dk) {
+  const lv = leaveOf(state, l, dk);
+  if (lv) return lv.type || 'De licencia';
+  const a = (state.cronoNov || []).find((n) => n.type === 'ausencia' && n.who === l && n.date === dk);
+  return a ? `Ausente (${(a.motivo || '').toLowerCase()})` : '';
+}
+/** Horario de horas extra que empiezan al terminar el turno `t` y duran `h` horas (ej. «14 a 18»). */
+export function extraShift(t, h) {
+  const b = parseShift(t); if (!b.length || !h) return '';
+  const end = b[b.length - 1].end, m = +end.slice(0, 2) * 60 + +end.slice(3) + h * 60;
+  const f = (x) => { const hh = Math.floor((x % 1440) / 60), mm = x % 60; return `${hh}${mm ? ':' + String(mm).padStart(2, '0') : ''}`; };
+  return `${f(+end.slice(0, 2) * 60 + +end.slice(3))} a ${f(m)}`;
 }
 /** El turno que ya tiene esa persona y se pisa con el horario `t` de ese día (null si no se pisa). */
 export function clashIn(list, t) {

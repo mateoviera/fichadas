@@ -223,3 +223,16 @@ test('cubrir: quien ya trabaja en un horario que se pisa no puede cubrir', async
   assert.ok(clashIn(workMap(s, '2026-12-01').get('3'), '22 a 6'));
   assert.equal(clashIn(workMap(s, '2026-12-01', { cron: 'A', key: 'r2' }).get('3'), '22 a 6'), null);
 });
+
+test('no disponible: licencia aprobada o ausencia marcada; horario de horas extra', async () => {
+  const { noDisponible, extraShift } = await import('../src/lib/cronograma.js');
+  const s = base();
+  s.leaves.push({ legajo: '3', from: '2026-11-30', to: '2026-12-06', type: 'Vacaciones', status: 'aprobada' });
+  s.cronoNov.push({ id: 'a', type: 'ausencia', cron: 'A', date: '2026-12-01', key: 'r1', who: '1', motivo: 'Enfermedad' });
+  assert.equal(noDisponible(s, '3', '2026-12-01'), 'Vacaciones');
+  assert.equal(noDisponible(s, '3', '2026-12-07'), '');
+  assert.equal(noDisponible(s, '1', '2026-12-01'), 'Ausente (enfermedad)');
+  assert.equal(noDisponible(s, '2', '2026-12-01'), '');
+  assert.equal(extraShift('6 a 14', 4), '14 a 18');
+  assert.equal(extraShift('22 a 6', 2), '6 a 8');
+});
