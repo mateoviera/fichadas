@@ -4,6 +4,7 @@ import { useStore, saveCrono, setCronos, addCronoNov, removeCronoNov, newId, set
 import { Modal, Avatar, useToast } from '../components/ui.jsx';
 import { Icon } from '../components/Icon.jsx';
 import EmployeeDrawer from './EmployeeDrawer.jsx';
+import CronoPrint, { PrintDialog, byPuesto } from './CronoPrint.jsx';
 import { todayKey, addDays } from '../lib/time.js';
 import {
   baseCoverage, SHIFTS, MOTIVOS, CUENTA, dow, mondayOf, weekNo, tLabel, cronDay, huecos, bajasEn, busyOn,
@@ -38,7 +39,7 @@ const DN = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const DNL = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 const dm = (k) => `${Number(k.slice(8))}/${Number(k.slice(5, 7))}`;
 /** 150 → «2 h 30», 120 → «2 h». */
-const hLabel = (min) => (min ? `${Math.floor(min / 60)} h${min % 60 ? ` ${String(min % 60).padStart(2, '0')}` : ''}` : '');
+const hLabel = (min) => (!min ? '' : min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${String(min % 60).padStart(2, '0')}` : ''}`);
 const tShort = (t) => ({ '6 a 14': 'M', '14 a 22': 'T', '22 a 6': 'N', '9 a 13 y 17 a 21': 'C', '8 a 16': 'D' })[t] || '?';
 const clone = (o) => JSON.parse(JSON.stringify(o));
 /** Categorías en uso (Enfermería, HDD…), ordenadas. */
@@ -72,6 +73,7 @@ export default function Cronogramas() {
   const [edit, setEdit] = useState(false);
   const [sheet, setSheet] = useState(null);
   const [person, setPerson] = useState(null);
+  const [printJob, setPrintJob] = useState(null);
   // Mientras se edita, el cronograma elegido sigue a la vista aunque se le cambie la categoría.
   const cron = shown.find((c) => c.id === ci) || (edit && cronos.find((c) => c.id === ci)) || shown[0] || cronos[0];
   const start = cronStart(state, cron);
@@ -112,6 +114,7 @@ export default function Cronogramas() {
       <div className="cr-toolbar">
         {!editing && <div className="seg" role="group" aria-label="Vista">{[['dia', 'Día'], ['semana', 'Semana'], ...(weekly ? [['horas', 'Horas']] : [])].map(([k, l]) => <button key={k} aria-pressed={v === k} onClick={() => setView(k)}>{l}</button>)}</div>}
         {!editing && <button className="btn primary" onClick={() => setSheet({ kind: 'rapida', date: day, cron: cron.id })}><Icon name="plus" size={15} />Novedad</button>}
+        {!editing && <button className="btn soft" onClick={() => setSheet({ kind: 'imprimir' })}>🖨 Imprimir</button>}
         <span className="spacer" />
         {wide && <button className={`btn ${editing ? 'primary' : 'soft'}`} onClick={() => { setCi(cron.id); setEdit(!edit); }}>{editing ? 'Listo' : '✎ Editar cronograma'}</button>}
         {!editing && wide && <button className="btn soft" onClick={() => setSheet({ kind: 'cnuevo' })}>+ Nuevo cronograma</button>}
@@ -176,7 +179,10 @@ export default function Cronogramas() {
           </div>
         </>
       )}
-      {sheet && <Sheet {...ctx} sheet={sheet} />}
+      {sheet?.kind === 'imprimir'
+        ? <PrintDialog state={state} cron={cron} cronos={cronos} day={day} onClose={() => setSheet(null)} onPrint={(job) => { setSheet(null); setPrintJob({ ...job, id: Date.now() }); }} />
+        : sheet && <Sheet {...ctx} sheet={sheet} />}
+      {printJob && <CronoPrint key={printJob.id} state={state} job={printJob} onDone={() => setPrintJob(null)} />}
       {person && <EmployeeDrawer legajo={person} onClose={() => setPerson(null)} />}
     </>
   );
@@ -279,10 +285,10 @@ function SlotCard({ x, clash, nd, name, cronName, hours, onClick }) {
 
 function WeekGrid({ state, cron, days, today, name, setSheet, openDay }) {
   const wk = cronWeek(state, cron, days[0]);
-  // Horario fijo (Profesionales, Talleristas): una fila por persona, ordenadas por nombre, y el horario escrito en cada día.
+  // Horario fijo (Profesionales, Talleristas): una fila por persona, ordenadas por puesto y nombre, y el horario escrito en cada día.
   const fixed = isWeekly(state, cron);
   const rows = fixed
-    ? [...(cron.weeks?.[wk] || [])].sort((a, b) => isFq(a) - isFq(b) || name(rowOwner(a)).localeCompare(name(rowOwner(b)), 'es'))
+    ? [...(cron.weeks?.[wk] || [])].sort(byPuesto(state, name))
     : ordered(cron.weeks?.[wk] || []).map((x) => x.r);
   const dds = days.map((d) => cronDay(state, cron, d));
   const short = (l) => { const w = name(l).split(' '); return w.length > 1 ? `${w[0]} ${w[1][0]}.` : name(l); };

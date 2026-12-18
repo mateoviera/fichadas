@@ -1060,3 +1060,56 @@ kbd { font: 500 10.5px var(--font-mono); padding: 2px 5px; border-radius: 5px; b
 
 .cr-person.off { opacity: .55; cursor: not-allowed; }
 .cr-person.off small { color: var(--bad, #b42318); }
+
+/* ---- Imprimir cronogramas ---- */
+.cp { display: none; }
+.cp-dlg .seg { width: 100%; }
+.cp-dlg .seg button { flex: 1; }
+.cp-dates { gap: 10px; }
+.cp-dates .field { flex: 1; }
+.cp-dlg .cp-chips { margin: 0; flex-wrap: wrap; overflow: visible; }
+.cp-ck { display: flex; gap: 8px; align-items: center; font-size: 14px; cursor: pointer; }
+.cp-ck.dis { color: var(--muted); cursor: default; }
+.cp-note { background: var(--sunken); border-radius: 9px; padding: 10px 12px; font-size: 12.5px; color: var(--muted); }
+@media print {
+  body.printing-crono #root, body.printing-crono .toast, body.printing-crono .modal-wrap { display: none !important; }
+  body.printing-crono .cp { display: block; }
+}
+.cp { color: #111; font-size: 10.5px; }
+.cp-sheet { break-after: page; position: relative; min-height: 180mm; padding-bottom: 28px; }
+.cp-sheet.port { min-height: 265mm; }
+.cp-sheet:last-child { break-after: auto; }
+.cp-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #111; padding-bottom: 6px; margin-bottom: 10px; }
+.cp-head h1 { font-size: 17px; margin: 0; }
+.cp-head p { margin: 3px 0 0; color: #444; font-size: 11.5px; }
+.cp-r { font-size: 9.5px; color: #666; }
+.cp h2 { font-size: 12px; margin: 12px 0 4px; }
+.cp-t { border-collapse: collapse; width: 100%; }
+.cp-t th, .cp-t td { border: 1px solid #9ca3af; padding: 4px 5px; vertical-align: top; text-align: left; }
+.cp-t thead th { background: #f3f4f6; font-size: 9.5px; text-transform: uppercase; letter-spacing: .3px; }
+.cp-t small { display: block; font-weight: 400; font-size: 9px; color: #444; }
+.cp-g td { text-align: center; font-weight: 600; }
+.cp-t tbody th { text-transform: none; letter-spacing: 0; font-size: 10.5px; color: #111; }
+.cp-t tbody th small { text-transform: none; }
+.cp-g .rh { width: 140px; font-weight: 400; }
+.cp-g .rh b { display: block; }
+.cp-g td.f { background: #eef2ff; color: #3730a3; }
+.cp-g td.h, .cp-d tr.h td { background: #fee2e2; color: #991b1b; }
+.cp-g td.c, .cp-d tr.c td { background: #dcfce7; color: #166534; }
+.cp-g td.e { background: #fafafa; color: #999; font-weight: 400; }
+.cp-g td.frc { font-weight: 400; font-size: 9px; }
+.cp-g tr.fq th { background: #faf5ff; }
+.cp-g tbody tr.grp th { background: #f3f4f6; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; }
+.cp-g .hs { width: 30px; color: #555; font-weight: 400; }
+.cp-d td { height: 24px; }
+.cp-d .nw { white-space: nowrap; }
+.cp-d .sig { width: 130px; }
+.cp-ref { font-size: 9.5px; color: #555; margin: 6px 0 0; }
+.cp-ref .sw { display: inline-block; width: 11px; height: 9px; border: 1px solid #999; margin: 0 4px -1px 10px; }
+.cp-ref .sw:first-child { margin-left: 0; }
+.cp-ref .sw.f { background: #eef2ff; }
+.cp-ref .sw.h { background: #fee2e2; }
+.cp-ref .sw.c { background: #dcfce7; }
+.cp-nov { margin: 0; padding-left: 16px; font-size: 10px; }
+.cp-fr { font-size: 11px; margin-top: 10px; }
+.cp-foot { position: absolute; bottom: 0; left: 0; right: 0; display: flex; justify-content: space-between; font-size: 9.5px; color: #555; }
