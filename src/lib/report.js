@@ -230,25 +230,25 @@ export function breakdown(s) {
   const devDif = s.devAplicada - s.ncDev;
   const dif = [
     { label: 'Turnos que le tocaban', value: T(s.nTocan) },
-    { label: 'Turnos completos', value: String(s.nCompletos) },
-    { label: `Turnos de más${deMasWhy ? ` (${deMasWhy})` : ' (dobles, coberturas)'}`, value: deMas ? `+${deMas}` : '0' },
-    { label: 'Faltas sin aviso', value: String(s.ausente || 0), hide: !!s.quota },
-    { label: 'Sin fichada completa (no cuentan)', value: String(s.incompleto), muted: true },
+    { label: 'Turnos completos', value: String(s.nCompletos), hide: !s.nCompletos },
+    { label: `Turnos de más${deMasWhy ? ` (${deMasWhy})` : ' (dobles, coberturas)'}`, value: `+${deMas}`, hide: !deMas },
+    { label: 'Faltas sin aviso', value: String(s.ausente || 0), hide: !!s.quota || !s.ausente },
+    { label: 'Sin fichada completa (no cuentan)', value: String(s.incompleto), muted: true, hide: !s.incompleto },
     { label: 'Francos compensatorios (no cuentan)', value: String(s.fc), muted: true, hide: !s.fc },
     { label: 'Coberturas sin compensación', value: String(s.nSin), muted: true, hide: !s.nSin },
     { label: 'Devolución de horas aplicada', value: `+${hm(devDif)}`, hide: devDif <= 0 },
     { label: `${s.nCompletos} + ${deMas} − ${T(s.nTocan)} turnos`, value: fmtSigned(s.diferencia), tot: true },
   ];
   const nc = [
-    { label: 'Llegadas tarde', value: `${days(s.dTarde)} · ${hm(s.ncTarde)}` },
-    { label: 'Salidas anticipadas', value: `${days(s.dAnt)} · ${hm(s.ncAnt)}` },
+    { label: 'Llegadas tarde', value: `${days(s.dTarde)} · ${hm(s.ncTarde)}`, hide: !s.dTarde && !s.ncTarde },
+    { label: 'Salidas anticipadas', value: `${days(s.dAnt)} · ${hm(s.ncAnt)}`, hide: !s.dAnt && !s.ncAnt },
     { label: 'Tarde sin fichada completa (no suman)', value: days(s.dTardeInc), muted: true, hide: !s.dTardeInc },
     { label: 'Devolución de horas', value: `−${hm(s.ncDev)}`, hide: !s.ncDev },
     { label: 'Total', value: hm(s.noCumplidas), tot: true },
   ];
   const ext = [
-    { label: 'Salidas extendidas', value: `${days(s.dExt)} · ${hm(s.extra)}` },
-    { label: 'Llegadas tempranas', value: `${days(s.dTemp)} · ${hm(s.temprano)}` },
+    { label: 'Salidas extendidas', value: `${days(s.dExt)} · ${hm(s.extra)}`, hide: !s.dExt && !s.extra },
+    { label: 'Llegadas tempranas', value: `${days(s.dTemp)} · ${hm(s.temprano)}`, hide: !s.dTemp && !s.temprano },
     { label: 'Cargadas en el cronograma', value: hm(s.extraDm), hide: !s.extraDm },
     { label: 'Fuera de horario', value: hm(s.fueraExtra), hide: !s.fueraExtra },
     { label: 'Turno doble → diferencia', value: `−${hm(s.extraShift)}`, muted: true, hide: !s.extraShift },
@@ -265,7 +265,8 @@ export function breakdown(s) {
     { label: 'Feriados trabajados', value: `${days(s.nFer || 0)} · ${hm(s.aFer || 0)}`, hide: !s.aFer },
     { label: 'Francos trabajados', value: `${s.nFra || 0} · ${hm(s.aFra || 0)}`, hide: !s.aFra },
   ];
-  const clean = (a) => a.filter((r) => !r.hide);
+  // Las filas en 0 no se muestran; el total solo si queda algo que sumar.
+  const clean = (a) => { const r = a.filter((x) => !x.hide); return r.some((x) => !x.tot) ? r : []; };
   return { dif: clean(dif), nc: clean(nc), ext: clean(ext), trab: clean(trab), ad: clean(ad) };
 }
 
