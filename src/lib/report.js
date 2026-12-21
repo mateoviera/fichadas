@@ -167,8 +167,8 @@ export function buildExportSheets(report, state) {
   ]];
   const summary = [[
     'Legajo', 'Nombre', 'Sector', 'Horario', 'Turnos', 'Cumplimiento %', 'Llegadas tarde', 'Minutos tarde',
-    'Salidas anticipadas', 'Minutos anticipados', 'Sin fichada completa', 'Faltas sin aviso', 'Fuera de horario', 'Horas trabajadas (en horario)', 'Horas esperadas',
-    'Turnos que le tocaban', 'Turnos completos', 'Turnos de más', 'Turnos de más a pagar', 'Francos a favor', 'Francos compensatorios', 'Diferencia (h)',
+    'Salidas anticipadas', 'Minutos anticipados', 'Turnos que fichó a medias', 'Turnos que no fichó (falta sin aviso)', 'Fuera de horario', 'Horas trabajadas (en horario)', 'Horas esperadas',
+    'Turnos que debía fichar', 'Turnos que fichó completos', 'Turnos de más', 'Turnos de más a pagar', 'Francos a favor', 'Francos compensatorios', 'Diferencia (h)',
     'Días con llegada tarde', 'Llegadas tarde (h)', 'Días con salida anticipada', 'Salidas anticipadas (h)', 'Horas no cumplidas (h)',
     'Días con salida extendida', 'Salidas extendidas (h)', 'Días con llegada temprana', 'Llegadas tempranas (h)', 'Horas extra (h)',
     'Horas al 50 (h)', 'Horas al 100 (h)', 'Horas de noche (h)', 'Feriados trabajados', 'Feriados trabajados (h)', 'Francos trabajados', 'Francos trabajados (h)',
@@ -229,20 +229,20 @@ export function breakdown(s) {
   const deMasWhy = [s.nPagar && `${s.nPagar} a pagar`, s.nFranco && `${s.nFranco} franco a favor`, s.nDoble && `${s.nDoble} doble`, s.nFuera && `${s.nFuera} fuera de horario`].filter(Boolean).join(', ');
   const devDif = s.devAplicada - s.ncDev;
   const dif = [
-    { label: 'Turnos que le tocaban', value: T(s.nTocan) },
-    { label: 'Turnos completos', value: String(s.nCompletos), hide: !s.nCompletos },
+    { label: 'Turnos que debía fichar', value: T(s.nTocan) },
+    { label: 'Turnos que fichó completos', value: String(s.nCompletos), hide: !s.nCompletos },
+    { label: 'Turnos que fichó a medias (solo entrada o solo salida)', value: String(s.incompleto), hide: !s.incompleto },
+    { label: 'Turnos que no fichó (falta sin aviso)', value: String(s.ausente || 0), hide: !!s.quota || !s.ausente },
     { label: `Turnos de más${deMasWhy ? ` (${deMasWhy})` : ' (dobles, coberturas)'}`, value: `+${deMas}`, hide: !deMas },
-    { label: 'Faltas sin aviso', value: String(s.ausente || 0), hide: !!s.quota || !s.ausente },
-    { label: 'Sin fichada completa (no cuentan)', value: String(s.incompleto), muted: true, hide: !s.incompleto },
     { label: 'Francos compensatorios (no cuentan)', value: String(s.fc), muted: true, hide: !s.fc },
     { label: 'Coberturas sin compensación', value: String(s.nSin), muted: true, hide: !s.nSin },
     { label: 'Devolución de horas aplicada', value: `+${hm(devDif)}`, hide: devDif <= 0 },
-    { label: `${s.nCompletos} + ${deMas} − ${T(s.nTocan)} turnos`, value: fmtSigned(s.diferencia), tot: true },
+    { label: `${s.nCompletos} fichados + ${deMas} de más − ${T(s.nTocan)} que debía`, value: fmtSigned(s.diferencia), tot: true },
   ];
   const nc = [
     { label: 'Llegadas tarde', value: `${days(s.dTarde)} · ${hm(s.ncTarde)}`, hide: !s.dTarde && !s.ncTarde },
     { label: 'Salidas anticipadas', value: `${days(s.dAnt)} · ${hm(s.ncAnt)}`, hide: !s.dAnt && !s.ncAnt },
-    { label: 'Tarde sin fichada completa (no suman)', value: days(s.dTardeInc), muted: true, hide: !s.dTardeInc },
+    { label: 'Llegó tarde en un turno fichado a medias (ya resta en Diferencia)', value: days(s.dTardeInc), muted: true, hide: !s.dTardeInc },
     { label: 'Devolución de horas', value: `−${hm(s.ncDev)}`, hide: !s.ncDev },
     { label: 'Total', value: hm(s.noCumplidas), tot: true },
   ];
@@ -270,5 +270,5 @@ export function breakdown(s) {
   return { dif: clean(dif), nc: clean(nc), ext: clean(ext), trab: clean(trab), ad: clean(ad) };
 }
 
-/** Desglose en una línea (planilla impresa): «Turnos que le tocaban 23 · Turnos completos 19 · …». */
+/** Desglose en una línea (planilla impresa): «Turnos que debía fichar 23 · Turnos que fichó completos 19 · …». */
 export const breakdownLine = (rows) => rows.filter((r) => !r.tot).map((r) => `${r.label}: ${r.value}`).join(' · ');

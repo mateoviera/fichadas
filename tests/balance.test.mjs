@@ -55,10 +55,10 @@ test('diferencia: faltas sin aviso y turnos sin fichada completa restan; tardanz
   assert.equal(ana.horasExtra, 14 + 10);
   // Le tocaban 4 turnos propios (el 01/12 faltó con aviso): 2 completos, 1 falta sin aviso, 1 sin fichada completa.
   const bd = Object.fromEntries(breakdown(ana).dif.map((r) => [r.label, r.value]));
-  assert.equal(bd['Turnos que le tocaban'], '4');
-  assert.equal(bd['Turnos completos'], '2');
-  assert.equal(bd['Faltas sin aviso'], '1');
-  assert.equal(bd['Sin fichada completa (no cuentan)'], '1');
+  assert.equal(bd['Turnos que debía fichar'], '4');
+  assert.equal(bd['Turnos que fichó completos'], '2');
+  assert.equal(bd['Turnos que no fichó (falta sin aviso)'], '1');
+  assert.equal(bd['Turnos que fichó a medias (solo entrada o solo salida)'], '1');
   assert.equal(ana.dTarde, 1);
   assert.equal(ana.dExt, 1);
   assert.equal(ana.dTemp, 1);
