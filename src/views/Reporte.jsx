@@ -151,7 +151,7 @@ export default function Reporte() {
               <li><b>Llegada tarde / salida antes de hora</b>: más de {state.settings.tolIn ?? 10} minutos de diferencia con el horario (se cambia en Configuración → Ajustes).</li>
               <li><b>Falta entrada o salida</b>: fichó solo una de las dos. Esas horas no se pueden contar hasta que se complete (botón «+ Salida» / «+ Ingreso»).</li>
               <li><b>Ausencia</b>: no fichó en un día que le tocaba, sin feriado ni solicitud aprobada. En horarios rotativos no hay ausencias: se comparan las horas del mes.</li>
-              <li>En cada persona: <b>Diferencia</b> = turnos completos de más (coberturas a pagar o franco trabajado) menos faltas sin aviso, turnos sin fichada completa y francos compensatorios. <b>Horas no cumplidas</b> = llegadas tarde + salidas anticipadas. <b>Horas extra</b> = llegadas tempranas + salidas extendidas de más de {state.settings.tolOut ?? 10} minutos (hasta ahí no suman).</li>
+              <li>En cada persona: <b>Diferencia</b> = turnos completos de más (coberturas a pagar o franco trabajado) menos faltas sin aviso, turnos sin fichada completa y francos compensatorios. <b>Horas no cumplidas</b> = llegadas tarde + salidas anticipadas. <b>Horas extra</b> = llegadas tempranas + salidas extendidas: solo suma lo que pasa de {state.settings.tolOut ?? 10} minutos (15 min de más suman 5).</li>
               <li>Las etiquetas violetas muestran coberturas («Cubrió a…», «Cubierto por…») y las verdes, cambios de turno, según el cronograma.</li>
               <li>Tocá un número para ver solo esos casos. Abrí una persona para ver sus horas y el detalle día por día.</li>
             </ul>

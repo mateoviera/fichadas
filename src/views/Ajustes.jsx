@@ -52,7 +52,7 @@ export default function Ajustes() {
           <div className="filters">
             {num('tolIn', 'Tolerancia de ingreso (min)', 'Minutos después del horario sin marcar tarde, y antes del horario que no suman como llegada temprana. Dentro de la tolerancia se cuenta el turno completo.')}
             {num('tolOut', 'Tolerancia de egreso (min)', 'Minutos antes del horario sin marcar salida anticipada, y después del horario que no suman como horas extra. Dentro de la tolerancia se cuenta el turno completo.')}
-            {num('extraMin', 'Marcar temprano / extra desde (min)', 'Minutos antes del ingreso o después del egreso para mostrar la etiqueta. Las horas extra suman desde que pasan la tolerancia de ingreso o egreso.')}
+            {num('extraMin', 'Marcar temprano / extra desde (min)', 'Minutos antes del ingreso o después del egreso para mostrar la etiqueta. A las horas extra solo se suma lo que pasa la tolerancia de ingreso o egreso.')}
           </div>
           <h3>Lectura de fichadas</h3>
           <div className="filters">

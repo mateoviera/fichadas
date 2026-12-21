@@ -328,6 +328,7 @@ function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, out
   let earlyMin = 0;
   let extraMin = 0;
   let earlyArrMin = 0;
+  let rawEarly = 0, rawExtra = 0; // minutos reales antes / después (sin descontar la tolerancia)
 
   const holiday = holidays.get ? holidays.get(date) : null;
   const leave = leaveFor(leaves, date);
@@ -350,9 +351,10 @@ function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, out
         issues.push('tarde');
         lateMin = d;
       } else if (-d > S.tolIn && exit) {
-        // Llegada temprana: suma solo si pasa la tolerancia (más de 10 min); hasta ahí no suma nada.
-        earlyArrMin = -d;
-        if (earlyArrMin >= S.extraMin) info.push('temprana');
+        // Llegada temprana: suma solo lo que pasa la tolerancia (con 10 min, 15 antes suman 5).
+        rawEarly = -d;
+        earlyArrMin = -d - S.tolIn;
+        if (rawEarly >= S.extraMin) info.push('temprana');
       }
     }
     if (exit) {
@@ -361,9 +363,10 @@ function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, out
         issues.push('anticipada');
         earlyMin = d;
       } else if (-d > S.tolOut && entry) {
-        // Salida extendida: suma solo si pasa la tolerancia (más de 10 min); hasta ahí no suma nada.
-        extraMin = -d;
-        if (extraMin >= S.extraMin) info.push('extra');
+        // Salida extendida: suma solo lo que pasa la tolerancia (con 10 min, 15 después suman 5).
+        rawExtra = -d;
+        extraMin = -d - S.tolOut;
+        if (rawExtra >= S.extraMin) info.push('extra');
       }
     }
     if (holiday) info.push('feriado');
@@ -415,8 +418,15 @@ function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, out
     }
     // Un turno completo de más sin cargar (ej. se quedó 8 h después del egreso) va a la diferencia.
     const shift = ownMin || durMin;
-    const loose = extraMin + earlyArrMin;
-    if (shift >= FULL_SHIFT && loose >= shift) { bal.nDoble = Math.floor(loose / shift); bal.extraShift = bal.nDoble * shift; }
+    // Para detectar un turno doble sin cargar se usan los minutos reales.
+    const loose = rawExtra + rawEarly;
+    if (shift >= FULL_SHIFT && loose >= shift) {
+      bal.nDoble = Math.floor(loose / shift); bal.extraShift = bal.nDoble * shift;
+      // Lo que sobra después del turno doble suma a horas extra solo en lo que pasa la tolerancia.
+      const cnt = Math.max(0, loose - bal.extraShift - S.tolOut);
+      earlyArrMin = Math.min(Math.max(0, earlyArrMin), cnt);
+      extraMin = bal.extraShift + cnt - earlyArrMin;
+    }
     // Adicionales cargados en el cronograma: se informan aparte (no cambian la diferencia).
     for (const a of inst.ad || []) {
       const m = Math.min(a.min, workedMin || a.min);

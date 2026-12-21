@@ -132,17 +132,18 @@ test('llegada temprana y horas extra van aparte de las horas trabajadas', () => 
   const rows = analyzeEmployee({ punches, schedule: sch, from: '2026-10-05', to: '2026-10-06' });
   const [a, b] = rows;
   assert.equal(a.workedMin, 480);
-  assert.equal(a.earlyArrMin, 20);
-  assert.equal(a.extraMin, 15);
+  // Solo suma lo que pasa los 10 min de tolerancia.
+  assert.equal(a.earlyArrMin, 10);
+  assert.equal(a.extraMin, 5);
   assert.ok(!a.info.includes('extra') && !a.info.includes('temprana'));
   assert.equal(b.workedMin, 480);
-  assert.equal(b.earlyArrMin, 60);
-  assert.equal(b.extraMin, 60);
+  assert.equal(b.earlyArrMin, 50);
+  assert.equal(b.extraMin, 50);
   assert.ok(b.info.includes('extra') && b.info.includes('temprana'));
   const s = summarize(rows);
   assert.equal(s.worked, 960);
-  assert.equal(s.temprano, 80);
-  assert.equal(s.extra, 75);
+  assert.equal(s.temprano, 60);
+  assert.equal(s.extra, 55);
   assert.equal(s.saldo, 0);
 });
 

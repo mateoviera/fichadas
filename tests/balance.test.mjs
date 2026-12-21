@@ -52,7 +52,7 @@ test('diferencia: faltas sin aviso y turnos sin fichada completa restan; tardanz
   assert.equal(ana.ausente, 1);
   // 02/12 entró 06:14 y salió 14:14: 14 min no cumplidos y 14 min extra (no se compensan)
   assert.equal(ana.noCumplidas, 14);
-  assert.equal(ana.horasExtra, 14 + 15);
+  assert.equal(ana.horasExtra, (14 - 10) + (15 - 10));
   // Le tocaban 4 turnos propios (el 01/12 faltó con aviso): 2 completos, 1 falta sin aviso, 1 sin fichada completa.
   const bd = Object.fromEntries(breakdown(ana).dif.map((r) => [r.label, r.value]));
   assert.equal(bd['Turnos que debía fichar'], '4');
@@ -117,7 +117,7 @@ test('rotativo: un turno de 16 h sin cargar pasa 8 h a la diferencia, no a horas
   assert.equal(s.quota.days, 23);
   assert.equal(s.diferencia, 480); // 23 turnos justos + el doble del 10/11
   assert.equal(s.nDoble, 1);
-  assert.equal(s.horasExtra, 30); // la salida 14:30 del 12/11
+  assert.equal(s.horasExtra, 20); // la salida 14:30 del 12/11: 30 min, pasados los 10 de tolerancia suman 20
 });
 
 test('vigencia: antes de la fecha no se usa el cronograma', () => {
@@ -149,17 +149,17 @@ test('vigencia: un rotativo que pasa a cronograma el 30/11 cuenta el cupo hasta 
   assert.equal(x.summary.diferencia, 0);
 });
 
-test('llegada temprana y salida extendida: hasta 10 min no suman; más de 10 suman enteros', () => {
+test('llegada temprana y salida extendida: hasta 10 min no suman; pasado eso, solo lo que excede', () => {
   const s = state();
   s.cronoNov = [];
   s.punches = P('1',
     at(1, 5, 50), at(1, 14, 10), // 10 y 10: no suman
-    at(2, 5, 49), at(2, 14, 11), // 11 y 11: suman los 22
+    at(2, 5, 45), at(2, 14, 25), // 15 y 25: suman 5 y 15
     at(3, 6, 0), at(3, 14, 0));
   const ana = run(s)['1'].summary;
-  assert.equal(ana.temprano, 11);
-  assert.equal(ana.extra, 11);
+  assert.equal(ana.temprano, 5);
+  assert.equal(ana.extra, 15);
   assert.equal(ana.dTemp, 1);
   assert.equal(ana.dExt, 1);
-  assert.equal(ana.horasExtra, 22);
+  assert.equal(ana.horasExtra, 20);
 });
