@@ -349,7 +349,8 @@ function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, out
       if (d > S.tolIn) {
         issues.push('tarde');
         lateMin = d;
-      } else if (d < 0 && exit) {
+      } else if (-d > S.tolIn && exit) {
+        // Llegada temprana: suma solo si pasa la tolerancia (más de 10 min); hasta ahí no suma nada.
         earlyArrMin = -d;
         if (earlyArrMin >= S.extraMin) info.push('temprana');
       }
@@ -359,7 +360,8 @@ function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, out
       if (d > S.tolOut) {
         issues.push('anticipada');
         earlyMin = d;
-      } else if (d < 0 && entry) {
+      } else if (-d > S.tolOut && entry) {
+        // Salida extendida: suma solo si pasa la tolerancia (más de 10 min); hasta ahí no suma nada.
         extraMin = -d;
         if (extraMin >= S.extraMin) info.push('extra');
       }

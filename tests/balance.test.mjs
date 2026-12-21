@@ -37,7 +37,7 @@ const state = () => ({
     { id: 'a4', type: 'ausencia', cron: 'C', date: '2026-12-04', key: 'r1', who: '1', motivo: 'Falta sin aviso' },
   ],
   punches: [
-    ...P('1', at(2, 6, 14), at(2, 14, 14), at(3, 6, 0), at(5, 5, 50), at(5, 14, 0)),
+    ...P('1', at(2, 6, 14), at(2, 14, 14), at(3, 6, 0), at(5, 5, 45), at(5, 14, 0)),
     ...P('3', at(1, 6, 0), at(1, 14, 0), at(2, 22, 0), at(3, 6, 0), at(3, 22, 0), at(4, 6, 0)),
   ],
 });
@@ -52,7 +52,7 @@ test('diferencia: faltas sin aviso y turnos sin fichada completa restan; tardanz
   assert.equal(ana.ausente, 1);
   // 02/12 entró 06:14 y salió 14:14: 14 min no cumplidos y 14 min extra (no se compensan)
   assert.equal(ana.noCumplidas, 14);
-  assert.equal(ana.horasExtra, 14 + 10);
+  assert.equal(ana.horasExtra, 14 + 15);
   // Le tocaban 4 turnos propios (el 01/12 faltó con aviso): 2 completos, 1 falta sin aviso, 1 sin fichada completa.
   const bd = Object.fromEntries(breakdown(ana).dif.map((r) => [r.label, r.value]));
   assert.equal(bd['Turnos que debía fichar'], '4');
@@ -147,4 +147,19 @@ test('vigencia: un rotativo que pasa a cronograma el 30/11 cuenta el cupo hasta 
   assert.equal(x.summary.nTocan, 24);
   assert.equal(x.summary.nCompletos, 24);
   assert.equal(x.summary.diferencia, 0);
+});
+
+test('llegada temprana y salida extendida: hasta 10 min no suman; más de 10 suman enteros', () => {
+  const s = state();
+  s.cronoNov = [];
+  s.punches = P('1',
+    at(1, 5, 50), at(1, 14, 10), // 10 y 10: no suman
+    at(2, 5, 49), at(2, 14, 11), // 11 y 11: suman los 22
+    at(3, 6, 0), at(3, 14, 0));
+  const ana = run(s)['1'].summary;
+  assert.equal(ana.temprano, 11);
+  assert.equal(ana.extra, 11);
+  assert.equal(ana.dTemp, 1);
+  assert.equal(ana.dExt, 1);
+  assert.equal(ana.horasExtra, 22);
 });
