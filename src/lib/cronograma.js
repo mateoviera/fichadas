@@ -3,6 +3,35 @@
 // Código puro: lo usan la sección Cronogramas, Fichadas (como horario de cada persona) y los tests.
 import { addDays, weekday, keyToTs, DAY, eachDay, altWeekOn } from './time.js';
 import { isFullDay } from './personal.js';
+import { fold } from './text.js';
+
+/**
+ * Grupo de reemplazo según el puesto: enfermería, cuidadores, mucamos, cocina y limpieza se reemplazan entre sí;
+ * el resto (psicología, psiquiatría, médico, cada tipo de tallerista…) solo con gente de su mismo puesto.
+ * null = sin puesto cargado (puede con todos).
+ */
+export function grupoDe(state, l) {
+  const e = state.employees?.[l];
+  const p = fold((e?.position || e?.sector || '').trim());
+  if (!p) return null;
+  if (/enfermer|cuidador|mucam|cocina|limpieza/.test(p)) return 'asistencial';
+  return p;
+}
+/** Psicólogos y psiquiatras no se reemplazan: su ausencia solo se marca. */
+export const sinReemplazo = (state, l) => /^(psicolog(ia|o|a)|psiquiatr(a|ia))$/.test(grupoDe(state, l) || '');
+/** Grupos de las personas de un cronograma (para sumar a alguien a un turno). */
+export function cronGrupos(state, cron) {
+  const g = new Set();
+  Object.values(cron?.weeks || {}).flat().forEach((r) => r.c.forEach((c) => { const x = isObj(c) && c.l && grupoDe(state, c.l); if (x) g.add(x); }));
+  return g;
+}
+/** ¿Puede `l` reemplazar en un puesto del grupo `grupos` (Set o grupo suelto)? Sin grupo de un lado, sí. */
+export function mismoGrupo(state, l, grupos) {
+  const g = grupoDe(state, l);
+  if (!g || !grupos) return true;
+  if (typeof grupos === 'string') return g === grupos;
+  return !grupos.size || grupos.has(g);
+}
 
 export const DEFAULT_CYCLE_START = '2026-11-30'; // lunes de una Semana 1 (se puede cambiar en Ajustes del cronograma)
 export const SHIFTS = ['6 a 14', '14 a 22', '22 a 6', '9 a 13 y 17 a 21', '8 a 16'];
@@ -145,6 +174,7 @@ export function recommendFor(state, cron, dk, need) {
       if (!isFq(r)) continue;
       const z = r.c[d], l = isObj(z) ? z.l : rowOwner(r);
       if (!l || z === 'F' || gone(state, l, dk) || leaveOf(state, l, dk)) continue;
+      if (!mismoGrupo(state, l, grupoDe(state, need.forL))) continue; // otro puesto (ej. un enfermero no cubre a un psicólogo)
       const cell = isObj(z) ? z : {};
       if (cell.for === need.forL && (cell.to || k.id) === cron.id) continue; // ya es quien lo cubre
       const busy = !!cell.for, away = cell.to && cell.to !== cron.id, sameT = cell.t ? cell.t === need.t : null;
@@ -181,7 +211,7 @@ export function cronDay(state, cron, dk) {
     const aus = ns.find((n) => n.type === 'ausencia');
     const cover = ns.find((n) => n.type === 'cobertura');
     const absent = leave ? leave.type : aus ? aus.motivo : '';
-    items.push({ key, t, l, worker: absent ? cover?.who || null : l, state: absent ? (cover ? 'cub' : 'hueco') : 'ok', absent, swap: sw.n, cover, extras: ns.filter((n) => n.type === 'extra'), notes: ns.filter((n) => n.type === 'nota'), ...extra });
+    items.push({ key, t, l, worker: absent ? cover?.who || null : l, state: absent ? (cover ? 'cub' : sinReemplazo(state, l) ? 'aus' : 'hueco') : 'ok', absent, swap: sw.n, cover, extras: ns.filter((n) => n.type === 'extra'), notes: ns.filter((n) => n.type === 'nota'), ...extra });
   };
   b.people.forEach((x) => person(x.key, x.l, x.t, { kind: 'fijo' }));
   b.covers.forEach((x) => person(x.key, x.l, x.t, { kind: x.kind, from: x.from, covering: x.covers }));

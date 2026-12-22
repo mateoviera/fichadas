@@ -105,8 +105,10 @@ function cellOf({ state, cron, r, d, dd, fixed, name, short }) {
       const extra = it.extras.length ? ` · +${it.extras[0].h} h` : '';
       return { cls: away ? 'c' : '', b: sched, s: (guard ? guardTxt(it.t, d) : hLabel(shiftMinutes(it.t))) + extra };
     }
+    if (it.state === 'aus') return { cls: 'h', b: it.absent, s: guard ? guardTxt(it.t, d) : sched };
     if (it.state === 'hueco' && it.kind !== 'need' && it.absent) return { cls: 'h', b: it.absent, s: `sin cubrir · ${guard ? guardTxt(it.t, d) : sched}` };
   }
+  if (it.state === 'aus') return { cls: 'h', b: short(it.l), s: it.absent };
   if (it.state === 'hueco') return { cls: 'h', b: 'SIN CUBRIR', s: `${short(it.l)} · ${it.absent}` };
   if (it.state === 'cub') return { cls: 'c', b: short(it.worker), s: `por ${short(it.l)}${fixed ? ` · ${guard ? guardTxt(it.t, d) : sched}` : ''}` };
   const tx = guard ? guardTxt(it.t, d) : tLabel(it.t);
@@ -191,6 +193,7 @@ function DaySheet({ state, cron, d, job, name, cronName, idx, total, printed }) 
   const items = [...dd.items].sort((a, b) => (fixed ? (parseShift(a.t)[0]?.start || '99').localeCompare(parseShift(b.t)[0]?.start || '99') : 0) || tRank(a.t) - tRank(b.t));
   const obs = (x) => {
     if (x.kind === 'refuerzo') return ['Refuerzo', x.ref.motivo, adText(x.ref.ad)].filter(Boolean).join(' · ');
+    if (x.state === 'aus') return `Ausente · ${x.absent}`;
     if (x.state === 'hueco') return x.kind === 'need' ? (x.why === 'franco' ? `Franco de ${name(x.l)}, sin franquero` : x.why === 'baja' ? `${name(x.l)} de baja` : `${name(x.l)} en otro establecimiento`) : `${name(x.l)} · ${x.absent}`;
     if (x.state === 'cub') return x.kind === 'need' ? `Cubre el franco de ${name(x.l)}` : `Cubre a ${name(x.l)} (${x.absent.toLowerCase()})`;
     const o = [];
@@ -210,10 +213,10 @@ function DaySheet({ state, cron, d, job, name, cronName, idx, total, printed }) 
         <thead><tr><th>Horario</th><th>Persona</th><th>Legajo</th><th>Observación</th>{job.firma && <th className="sig">Firma</th>}</tr></thead>
         <tbody>
           {items.length ? items.map((x) => (
-            <tr key={x.key} className={x.state === 'hueco' ? 'h' : x.state === 'cub' || x.kind === 'refuerzo' ? 'c' : ''}>
+            <tr key={x.key} className={x.state === 'hueco' || x.state === 'aus' ? 'h' : x.state === 'cub' || x.kind === 'refuerzo' ? 'c' : ''}>
               <td className="nw">{isGuard(x.t) ? 'Guardia 24 h' : tLabel(x.t)}</td>
-              <td><b>{x.state === 'hueco' ? 'SIN CUBRIR' : name(x.worker)}</b></td>
-              <td>{x.state === 'hueco' ? '' : x.worker}</td>
+              <td><b>{x.state === 'hueco' ? 'SIN CUBRIR' : name(x.worker || x.l)}</b></td>
+              <td>{x.state === 'hueco' ? '' : x.worker || x.l}</td>
               <td>{obs(x)}</td>
               {job.firma && <td className="sig" />}
             </tr>

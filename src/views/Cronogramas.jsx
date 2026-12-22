@@ -9,7 +9,7 @@ import { todayKey, addDays } from '../lib/time.js';
 import {
   baseCoverage, SHIFTS, MOTIVOS, CUENTA, dow, mondayOf, weekNo, tLabel, cronDay, huecos, bajasEn, busyOn,
   francosAll, franqueros, weekHours, tRank, cronStart, cronWeek, novLine, novDate, isFq, rowOwner, rowHours, placesOn, recommendFor, cronFrom, overlaps, parseShift, isWeekly,
-  shiftMinutes, ADICIONALES, COMP, adSugeridos, adText, compLabel, workMap, clashIn, noDisponible, extraShift,
+  shiftMinutes, ADICIONALES, COMP, adSugeridos, adText, compLabel, workMap, clashIn, noDisponible, extraShift, grupoDe, cronGrupos, mismoGrupo, sinReemplazo,
 } from '../lib/cronograma.js';
 
 /** Otras celdas donde esa persona figura el mismo día (doble carga). */
@@ -231,7 +231,8 @@ function WeekList({ state, cron, days, today, name, cronName, setSheet }) {
         {!items.length && <p className="muted small">Sin turnos cargados.</p>}
         {items.map((x) => {
           let sub = '';
-          if (x.state === 'hueco') sub = x.kind === 'need' ? (x.why === 'franco' ? `franco de ${short(x.l)}` : x.why === 'baja' ? `${short(x.l)} de baja` : `${short(x.l)} en otro lugar`) : `${short(x.l)} · ${(x.absent || '').toLowerCase()}`;
+          if (x.state === 'aus') sub = `${(x.absent || '').toLowerCase()} · no se reemplaza`;
+          else if (x.state === 'hueco') sub = x.kind === 'need' ? (x.why === 'franco' ? `franco de ${short(x.l)}` : x.why === 'baja' ? `${short(x.l)} de baja` : `${short(x.l)} en otro lugar`) : `${short(x.l)} · ${(x.absent || '').toLowerCase()}`;
           else if (x.state === 'cub') sub = x.kind === 'need' ? `franco de ${short(x.l)}` : `por ${short(x.l)}`;
           else if (x.covering) sub = `cubre a ${short(x.covering.forL)}`;
           else if (x.from) sub = `viene de ${cronName(x.from)}`;
@@ -257,6 +258,7 @@ function SlotCard({ x, clash, nd, name, cronName, hours, onClick }) {
   if (nd) tags.push(<span key="nd" className="pill bad">⚠ {nd}</span>);
   if (clash) tags.push(<span key="cl" className="pill bad" title="Elegí a otra persona">⚠ Ya trabaja {tLabel(clash.t)} en {clash.cron.name}</span>);
   if (x.state === 'hueco') tags.push(<span key="h" className="pill bad">Sin cubrir</span>);
+  if (x.state === 'aus') tags.push(<span key="a" className="pill warn">Ausente</span>);
   if (x.state === 'cub') tags.push(<span key="c" className="pill ok">Cubierto</span>);
   if (x.kind === 'franquero' || x.kind === 'extra') tags.push(<span key="f" className="pill fq">Franquero</span>);
   if (x.from) tags.push(<span key="v" className="pill ok">Viene de {cronName(x.from)}</span>);
@@ -266,7 +268,8 @@ function SlotCard({ x, clash, nd, name, cronName, hours, onClick }) {
   if (x.swap) tags.push(<span key="s" className="pill info">⇄ Cambio</span>);
   x.extras.forEach((e, i) => tags.push(<span key={`e${i}`} className="pill warn">+{e.h} h</span>));
   let sub;
-  if (x.state === 'hueco') sub = x.kind === 'need' ? (x.why === 'franco' ? `Franco de ${name(x.l)}, sin franquero` : x.why === 'baja' ? `Puesto vacante: ${name(x.l)} de baja` : `${name(x.l)} está en otro establecimiento`) : `${name(x.l)} · ${x.absent.toLowerCase()}`;
+  if (x.state === 'aus') sub = `${x.absent} · no se reemplaza`;
+  else if (x.state === 'hueco') sub = x.kind === 'need' ? (x.why === 'franco' ? `Franco de ${name(x.l)}, sin franquero` : x.why === 'baja' ? `Puesto vacante: ${name(x.l)} de baja` : `${name(x.l)} está en otro establecimiento`) : `${name(x.l)} · ${x.absent.toLowerCase()}`;
   else if (x.state === 'cub') sub = x.kind === 'need' ? `Cubre el franco de ${name(x.l)}` : `Cubre a ${name(x.l)} (${x.absent.toLowerCase()})`;
   else if (x.covering) sub = `Cubre el franco de ${name(x.covering.forL)}`;
   else if (x.kind === 'refuerzo') sub = `Persona de más${x.ref.motivo ? ` · ${x.ref.motivo}` : ''}`;
@@ -274,8 +277,8 @@ function SlotCard({ x, clash, nd, name, cronName, hours, onClick }) {
   else sub = `Leg. ${x.worker} · ${hours.get(x.worker) || 0} h esta semana`;
   return (
     <button className={`cr-card ${x.state} ${x.kind === 'refuerzo' ? 'ref' : ''}`} onClick={onClick}>
-      {x.state === 'hueco' ? <span className="avatar cr-empty" style={{ '--av': '36px' }}>?</span> : <Avatar emp={{ legajo: x.worker, name: name(x.worker) }} size={36} title="" />}
-      <span className="cr-who"><b>{x.state === 'hueco' ? 'Turno sin cubrir' : name(x.worker)}</b><small>{sub}</small></span>
+      {x.state === 'hueco' ? <span className="avatar cr-empty" style={{ '--av': '36px' }}>?</span> : <Avatar emp={{ legajo: x.worker || x.l, name: name(x.worker || x.l) }} size={36} title="" />}
+      <span className="cr-who"><b>{x.state === 'hueco' ? 'Turno sin cubrir' : name(x.worker || x.l)}</b><small>{sub}</small></span>
       <span className="cr-tags">{tags}</span>
     </button>
   );
@@ -305,11 +308,14 @@ function WeekGrid({ state, cron, days, today, name, setSheet, openDay }) {
       // Lo trabaja la misma persona: horario completo y horas del día.
       return <td key={di}><button className={`cell own ${it.from || (c && c.to) ? 'green' : ''} ${tc}`} onClick={open(it.key)} title={name(it.worker)}><b>{tLabel(it.t).replace(/ h$/, '')}</b><span>{hLabel(shiftMinutes(it.t))}{it.extras.length ? ` · +${it.extras[0].h} h` : ''}</span></button></td>;
     }
+    if (fixed && !isFq(r) && it.state === 'aus') {
+      return <td key={di}><button className={`cell aus ${tc}`} onClick={open(it.key)} title={`${name(it.l)} · ${it.absent}`}><b>{it.absent}</b><span>{tLabel(it.t).replace(/ h$/, '')}</span></button></td>;
+    }
     if (fixed && !isFq(r) && it.state === 'hueco' && it.kind !== 'need' && it.absent) {
       // Horario fijo: el motivo primero (vacaciones, enfermedad…) y que queda sin cubrir.
       return <td key={di}><button className={`cell hueco ${tc}`} onClick={open(it.key)} title={`${name(it.l)} · ${it.absent}`}><b>{it.absent}</b><span>sin cubrir · {tLabel(it.t).replace(/ h$/, '')}</span></button></td>;
     }
-    const sub = it.state === 'hueco' ? `${short(it.l)} · ${it.absent}` : it.state === 'cub' ? `por ${short(it.l)}` : isFq(r) ? (it.covering ? `a ${short(it.covering.forL)} · ${tLabel(it.t)}` : tLabel(it.t)) : it.swap ? '⇄ cambio' : it.extras.length ? `+${it.extras[0].h} h` : it.t !== r.t ? tLabel(it.t) : '';
+    const sub = it.state === 'hueco' || it.state === 'aus' ? `${short(it.l)} · ${it.absent}` : it.state === 'cub' ? `por ${short(it.l)}` : isFq(r) ? (it.covering ? `a ${short(it.covering.forL)} · ${tLabel(it.t)}` : tLabel(it.t)) : it.swap ? '⇄ cambio' : it.extras.length ? `+${it.extras[0].h} h` : it.t !== r.t ? tLabel(it.t) : '';
     return <td key={di}><button className={`cell ${it.state === 'ok' ? '' : it.state} ${it.from || (c && c.to) ? 'green' : ''} ${tc}`} onClick={open(it.key)} title={name(it.worker || it.l)}><b>{it.state === 'hueco' ? 'SIN CUBRIR' : short(it.worker)}</b><span>{sub}</span></button></td>;
   };
   const incoming = dds.map((dd) => dd.items.filter((x) => x.key.includes('/')));
@@ -379,10 +385,10 @@ function HoursView({ state, cron, day, today, name, setSheet }) {
             <div className="grid">{hrs.map((h) => <u key={h} style={{ left: pct(h) }} />)}</div>
             {items.map(({ x, s }) => {
               const who = x.worker || x.l;
-              const hole = x.state === 'hueco';
+              const hole = x.state === 'hueco' || x.state === 'aus';
               return (
                 <div key={x.key} className="hrow">
-                  <span className={hole ? 'bad' : ''} title={name(who)}>{hole ? `Sin cubrir` : short(who)}{(hole || x.state === 'cub') && <small>{hole ? short(x.l) : `por ${short(x.l)}`}</small>}</span>
+                  <span className={hole ? 'bad' : ''} title={name(who)}>{x.state === 'aus' ? 'Ausente' : hole ? `Sin cubrir` : short(who)}{(hole || x.state === 'cub') && <small>{hole ? short(x.l) : `por ${short(x.l)}`}</small>}</span>
                   <div className="track">
                     {s.map(([a, e], i) => (
                       <button key={i} className={`bar ${hole ? 'hole' : ''}`} style={{ left: pct(a), width: wid(a, e), ...(hole ? {} : { background: barColor(who) }) }} onClick={() => setSheet({ kind: 'menu', cron: cron.id, date: day, key: x.key })} title={`${name(who)} · ${tLabel(x.t)}`}>
@@ -540,15 +546,17 @@ function Editor(props) {
 /* ---------------- Ventanas ---------------- */
 
 // t: horario que se va a cubrir; quien ya trabaja en un horario que se pisa no se puede elegir. skip: el turno que se edita.
-function PersonPicker({ state, date, exclude = [], value, onPick, hours, onlyActive = true, t = '', skip }) {
+function PersonPicker({ state, date, exclude = [], value, onPick, hours, onlyActive = true, t = '', skip, grupos = null }) {
   const [q, setQ] = useState('');
   const wm = useMemo(() => workMap(state, date, skip), [state, date, skip?.cron, skip?.key]);
   const busy = useMemo(() => new Set([...wm].filter(([, ws]) => ws.some((w) => w.off === 0 && parseShift(w.t).length)).map(([l]) => l)), [wm]);
-  const fr = francosAll(state, date).filter((o) => !exclude.includes(o.l) && !busy.has(o.l) && !noDisponible(state, o.l, date));
+  // Solo gente del mismo grupo de puesto (un enfermero no reemplaza a un psicólogo, ni al revés).
+  const okG = (l) => mismoGrupo(state, l, grupos);
+  const fr = francosAll(state, date).filter((o) => okG(o.l) && !exclude.includes(o.l) && !busy.has(o.l) && !noDisponible(state, o.l, date));
   const frSet = new Set(fr.map((o) => o.l));
-  const fqs = franqueros(state).filter((l) => !frSet.has(l) && !busy.has(l) && !exclude.includes(l) && !noDisponible(state, l, date));
+  const fqs = franqueros(state).filter((l) => okG(l) && !frSet.has(l) && !busy.has(l) && !exclude.includes(l) && !noDisponible(state, l, date));
   const active = Object.values(state.employees).filter((e) => !onlyActive || !e.exitDate || e.exitDate > date).map((e) => e.legajo);
-  const rest = active.filter((l) => !frSet.has(l) && !fqs.includes(l) && !exclude.includes(l)).sort((a, b) => (state.employees[a]?.name || '').localeCompare(state.employees[b]?.name || '', 'es'));
+  const rest = active.filter((l) => okG(l) && !frSet.has(l) && !fqs.includes(l) && !exclude.includes(l)).sort((a, b) => (state.employees[a]?.name || '').localeCompare(state.employees[b]?.name || '', 'es'));
   const nm = (l) => state.employees[l]?.name || `Leg. ${l}`;
   const match = (l) => !q || fold(`${nm(l)} ${l}`).includes(fold(q));
   const cname = (id) => state.cronos.find((c) => c.id === id)?.name;
@@ -571,6 +579,7 @@ function PersonPicker({ state, date, exclude = [], value, onPick, hours, onlyAct
   return (
     <div className="stack" style={{ gap: 6 }}>
       <input className="input" placeholder="Buscar en Personal" value={q} onChange={(e) => setQ(e.target.value)} />
+      {grupos && (typeof grupos === 'string' || grupos.size > 0) && <p className="muted small">Solo personal de {grLabel(grupos)}.</p>}
       <div className="cr-people">
         {fr.length > 0 && <div className="cr-ptitle">De franco ese día (todos los establecimientos)</div>}
         {fr.map((o) => row(o.l, `De franco en ${cname(o.cron)}`))}
@@ -582,6 +591,9 @@ function PersonPicker({ state, date, exclude = [], value, onPick, hours, onlyAct
     </div>
   );
 }
+
+const grName = (g) => (g === 'asistencial' ? 'enfermería, cuidadores, mucamos, cocina y limpieza' : g);
+const grLabel = (gs) => (typeof gs === 'string' ? grName(gs) : [...gs].map(grName).join(', '));
 
 /** Días de franco, uno por uno (Lun a Dom). value: [0..6] con lunes = 0. */
 function DayPick({ value, onChange }) {
@@ -663,8 +675,8 @@ function Sheet(props) {
   const hrs = <div className="row"><span className="muted small">Horas</span><button className="btn sm" onClick={() => set({ h: Math.max(1, f.h - 1) })}>−</button><b>{f.h} h</b><button className="btn sm" onClick={() => set({ h: Math.min(24, f.h + 1) })}>+</button></div>;
   const head = x && (
     <div className="cr-shead">
-      {x.state === 'hueco' ? <span className="avatar cr-empty" style={{ '--av': '36px' }}>?</span> : <Avatar emp={{ legajo: x.worker, name: name(x.worker) }} size={36} title="" />}
-      <span><b>{tLabel(x.t)} · {c.name}</b><small>{DN[dow(sheet.date)]} {dm(sheet.date)} · {x.state === 'hueco' ? `sin cubrir (${name(x.l)}, ${x.absent.toLowerCase()})` : `${name(x.worker)} · Leg. ${x.worker}`}</small></span>
+      {x.state === 'hueco' ? <span className="avatar cr-empty" style={{ '--av': '36px' }}>?</span> : <Avatar emp={{ legajo: x.worker || x.l, name: name(x.worker || x.l) }} size={36} title="" />}
+      <span><b>{tLabel(x.t)} · {c.name}</b><small>{DN[dow(sheet.date)]} {dm(sheet.date)} · {x.state === 'aus' ? `${name(x.l)} · ${x.absent.toLowerCase()} (no se reemplaza)` : x.state === 'hueco' ? `sin cubrir (${name(x.l)}, ${x.absent.toLowerCase()})` : `${name(x.worker)} · Leg. ${x.worker}`}</small></span>
     </div>
   );
   let title = '', body = null, foot = null;
@@ -686,7 +698,7 @@ function Sheet(props) {
     const A = (k, ic, t, sub, cls = '') => <button className={`cr-act ${cls}`} onClick={() => go(k)}><span className="cr-ic">{ic}</span><span><b>{t}</b><small>{sub}</small></span></button>;
     body = (
       <div className="stack" style={{ gap: 8 }}>{head}
-        {x.state === 'hueco' ? A('cubrir', '🔁', 'Elegir quién cubre', 'Primero los de franco y los franqueros libres', 'primary') : A('cubrir', '🔁', x.state === 'cub' ? 'Cambiar quién cubre' : 'Reemplazar / cubrir', 'Si no viene, elegís quién lo hace y cómo se cuenta')}
+        {sinReemplazo(state, x.l) && x.state !== 'cub' ? null : x.state === 'hueco' ? A('cubrir', '🔁', 'Elegir quién cubre', 'Primero los de franco y los franqueros libres', 'primary') : A('cubrir', '🔁', x.state === 'cub' ? 'Cambiar quién cubre' : 'Reemplazar / cubrir', 'Si no viene, elegís quién lo hace y cómo se cuenta')}
         {x.kind !== 'need' && A('cambio', '⇄', 'Cambiar turno', 'Intercambia con otra persona, el mismo día u otro')}
         {x.kind !== 'need' && !x.absent && A('ausencia', '🚫', 'Marcar ausencia', 'Enfermedad, falta con o sin aviso, trámite…')}
         {A('extra', '⏱', 'Horas extra / doble turno', 'Se quedó más o hizo otro turno')}
@@ -706,7 +718,7 @@ function Sheet(props) {
       <div className="stack">{head}
         {x.absent ? <span className="pill bad" style={{ alignSelf: 'flex-start' }}>{x.kind === 'need' ? (x.why === 'franco' ? `Franco de ${name(x.l)}` : x.absent) : `Ausente: ${x.absent}`}</span> : <><div className="cr-lbl">¿Por qué no viene?</div><Opts list={MOTIVOS} value={f.motivo} onChange={(v) => set({ motivo: v })} /></>}
         <div className="cr-lbl">¿Quién cubre?</div>
-        <PersonPicker state={state} date={sheet.date} exclude={[x.l]} value={f.who} onPick={(l) => set({ who: l })} hours={hours} t={x.t} skip={{ cron: c.id, key: x.key }} />
+        <PersonPicker state={state} date={sheet.date} exclude={[x.l]} value={f.who} onPick={(l) => set({ who: l })} hours={hours} t={x.t} skip={{ cron: c.id, key: x.key }} grupos={grupoDe(state, x.l) || cronGrupos(state, c)} />
         {ndW && <div className="notice warn">⚠ {name(f.who)} ese día: {ndW}. No puede cubrir; elegí a otra persona.</div>}
         {clash && <div className="notice warn">⚠ {name(f.who)} ya trabaja {tLabel(clash.t)} en {clash.cron.name} ese día: no puede cubrir este turno. Elegí a otra persona.</div>}
         {adicBox(adSugeridos(state, sheet.date, x.t, f.who), false)}
@@ -723,7 +735,7 @@ function Sheet(props) {
   } else if (sheet.kind === 'cambio' && x) {
     title = 'Cambiar turno';
     const targets = [];
-    for (const d of props.days) for (const y of cronDay(state, c, d).items) if (y.kind !== 'need' && y.worker && y.worker !== x.worker && !(d === sheet.date && y.key === x.key)) targets.push({ d, y });
+    for (const d of props.days) for (const y of cronDay(state, c, d).items) if (y.kind !== 'need' && y.worker && y.worker !== x.worker && !(d === sheet.date && y.key === x.key) && mismoGrupo(state, y.worker, grupoDe(state, x.worker))) targets.push({ d, y });
     // Un cambio no puede dejar a nadie en dos turnos a la vez, ni a alguien de licencia o ausente.
     const wms = {};
     const wmOn = (d) => (wms[d] ||= workMap(state, d));
@@ -748,8 +760,8 @@ function Sheet(props) {
     title = 'Marcar ausencia';
     body = <div className="stack">{head}<div className="cr-lbl">Motivo</div><Opts list={MOTIVOS} value={f.motivo} onChange={(v) => set({ motivo: v })} />{nota}{f.motivo && <Preview n={{ ...base, type: 'ausencia', who: x.worker, motivo: f.motivo }} />}</div>;
     foot = <>
-      <button className="btn" disabled={!f.motivo} onClick={() => { addCronoNov({ ...base, type: 'ausencia', who: x.worker, motivo: f.motivo }); toast('Ausencia marcada: quedó sin cubrir'); close(); }}>Solo marcar ausencia</button>
-      <button className="btn primary" disabled={!f.motivo} onClick={() => { addCronoNov({ ...base, type: 'ausencia', who: x.worker, motivo: f.motivo }); go('cubrir'); }}>Marcar y elegir quién cubre</button>
+      <button className="btn" disabled={!f.motivo} onClick={() => { addCronoNov({ ...base, type: 'ausencia', who: x.worker, motivo: f.motivo }); toast(sinReemplazo(state, x.worker) ? 'Ausencia marcada' : 'Ausencia marcada: quedó sin cubrir'); close(); }}>{sinReemplazo(state, x.worker) ? 'Marcar ausencia' : 'Solo marcar ausencia'}</button>
+      {!sinReemplazo(state, x.worker) && <button className="btn primary" disabled={!f.motivo} onClick={() => { addCronoNov({ ...base, type: 'ausencia', who: x.worker, motivo: f.motivo }); go('cubrir'); }}>Marcar y elegir quién cubre</button>}
     </>;
   } else if (sheet.kind === 'extra' && x) {
     title = 'Horas extra / doble turno';
@@ -757,7 +769,7 @@ function Sheet(props) {
     const sug = adSugeridos(state, sheet.date, '', who);
     const et = extraShift(x.t, f.h);
     const eBad = who && who !== x.worker ? noDisponible(state, who, sheet.date) || (et && clashIn(workMap(state, sheet.date).get(who), et) ? `ya trabaja a esa hora` : '') : '';
-    body = <div className="stack">{head}<div className="cr-lbl">¿Quién hizo las horas?</div><PersonPicker state={state} date={sheet.date} value={who} onPick={(l) => set({ who: l })} hours={hours} t={et} />{hrs}{eBad && <div className="notice warn">⚠ {name(who)}: {eBad} ({et} h). Elegí a otra persona.</div>}{adicBox(sug)}{nota}{who && <Preview n={{ ...base, type: 'extra', who, h: f.h, comp: f.comp, ad: adSel(sug) }} />}</div>;
+    body = <div className="stack">{head}<div className="cr-lbl">¿Quién hizo las horas?</div><PersonPicker state={state} date={sheet.date} value={who} onPick={(l) => set({ who: l })} hours={hours} t={et} grupos={grupoDe(state, x.l) || cronGrupos(state, c)} />{hrs}{eBad && <div className="notice warn">⚠ {name(who)}: {eBad} ({et} h). Elegí a otra persona.</div>}{adicBox(sug)}{nota}{who && <Preview n={{ ...base, type: 'extra', who, h: f.h, comp: f.comp, ad: adSel(sug) }} />}</div>;
     foot = <button className="btn primary" disabled={!who || !!eBad} onClick={() => { addCronoNov({ ...base, type: 'extra', who, h: f.h, comp: f.comp, ad: adSel(sug) }); toast(`+${f.h} h guardadas`); close(); }}>Guardar horas extra</button>;
   } else if (sheet.kind === 'sumar') {
     title = 'Sumar persona a un turno';
@@ -776,7 +788,7 @@ function Sheet(props) {
         <div className="cr-lbl">Día</div><Opts list={props.days.map((d) => `${DN[dow(d)]} ${dm(d)}`)} value={`${DN[dow(date)]} ${dm(date)}`} onChange={(v) => set({ date: props.days.find((d) => `${DN[dow(d)]} ${dm(d)}` === v) })} />
         <div className="cr-lbl">Horario</div><ShiftPick value={t} onChange={(v) => set({ t: v })} />
         <div className="cr-lbl">¿Quién se suma?</div>
-        <PersonPicker state={state} date={date} value={f.who} onPick={(l) => set({ who: l })} hours={hours} t={t} />
+        <PersonPicker state={state} date={date} value={f.who} onPick={(l) => set({ who: l })} hours={hours} t={t} grupos={cronGrupos(state, rc)} />
         {sNd && <div className="notice warn">⚠ {name(f.who)} ese día: {sNd}. No puede sumarse.</div>}
         {sClash && <div className="notice warn">⚠ {name(f.who)} ya trabaja {tLabel(sClash.t)} en {sClash.cron.name} ese día: no puede sumarse en ese horario.</div>}
         <label className="field"><span>Motivo (opcional)</span><input className="input" value={f.motivo || ''} onChange={(e) => set({ motivo: e.target.value })} placeholder="Ej.: paciente con contención, salida grupal" /></label>
@@ -920,7 +932,7 @@ function Sheet(props) {
     const l = sheet.l;
     title = sheet.kind === 'reemplazo' ? `Reemplazar a ${name(l)}` : `Quitar el puesto de ${name(l)}`;
     body = sheet.kind === 'reemplazo'
-      ? <div className="stack"><p className="muted small">Quien elijas ocupa todos sus turnos en Semana 1 y 2 de {c.name}.</p><PersonPicker state={state} date={props.today} exclude={[l]} value={f.who} onPick={(w) => set({ who: w })} /></div>
+      ? <div className="stack"><p className="muted small">Quien elijas ocupa todos sus turnos en Semana 1 y 2 de {c.name}.</p><PersonPicker state={state} date={props.today} exclude={[l]} value={f.who} onPick={(w) => set({ who: w })} grupos={grupoDe(state, l) || cronGrupos(state, c)} /></div>
       : <p>Se sacan sus turnos de {c.name} en Semana 1 y 2. Los francos que cubría quedan sin cubrir hasta que asignes a alguien.</p>;
     foot = <button className={`btn ${sheet.kind === 'reemplazo' ? 'primary' : 'danger'}`} disabled={!l || (sheet.kind === 'reemplazo' && !f.who)} onClick={() => {
       editRows((cc) => [1, 2].forEach((w) => {
@@ -944,10 +956,10 @@ function Sheet(props) {
         {A('epat', '📅', 'Francos', 'Elegir los días de franco de cada semana')}
         {A('equitar', '🗑', 'Quitar del cronograma', 'Saca este turno completo', 'primary')}</div>;
     } else if (sheet.kind === 'eperson') {
-      body = <PersonPicker state={state} date={props.today} value={f.who} onPick={(w) => set({ who: w })} />;
+      body = <PersonPicker state={state} date={props.today} value={f.who} onPick={(w) => set({ who: w })} grupos={(l && grupoDe(state, l)) || cronGrupos(state, c)} />;
       foot = <button className="btn primary" disabled={!f.who} onClick={() => { editRows((cc) => { if (!l) [1, 2].forEach((w) => { const y = (cc.weeks[w] || []).find((z) => z.id === r.id); if (y) y.c = y.c.map((z) => (z === 'F' ? z : { l: f.who })); }); else each(cc, (y) => { y.c = y.c.map((z) => (z && typeof z === 'object' && z.l === l ? { ...z, l: f.who } : z)); }); }); toast(`Turno asignado a ${name(f.who)}`); close(); }}>Asignar</button>;
     } else if (sheet.kind === 'eswap') {
-      const others = c.weeks[sheet.wk].filter((y) => y.id !== r.id && rowOwner(y));
+      const others = c.weeks[sheet.wk].filter((y) => y.id !== r.id && rowOwner(y) && mismoGrupo(state, rowOwner(y), grupoDe(state, l)));
       body = <div className="cr-people">{others.map((y) => <button key={y.id} className="cr-person" aria-pressed={f.other === y.id} onClick={() => set({ other: y.id })}><Avatar emp={{ legajo: rowOwner(y), name: name(rowOwner(y)) }} size={28} title="" /><span>{name(rowOwner(y))}<small>{isFq(y) ? y.label || 'Franquero' : tLabel(y.t)}</small></span></button>)}</div>;
       foot = <button className="btn primary" disabled={!f.other} onClick={() => {
         const o = c.weeks[sheet.wk].find((y) => y.id === f.other), b = rowOwner(o);

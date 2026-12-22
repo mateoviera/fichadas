@@ -236,3 +236,22 @@ test('no disponible: licencia aprobada o ausencia marcada; horario de horas extr
   assert.equal(extraShift('6 a 14', 4), '14 a 18');
   assert.equal(extraShift('22 a 6', 2), '6 a 8');
 });
+
+test('grupos de reemplazo por puesto y psicólogos/psiquiatras sin reemplazo', async () => {
+  const { grupoDe, mismoGrupo, sinReemplazo } = await import('../src/lib/cronograma.js');
+  const st = { employees: {
+    e: { legajo: 'e', position: 'Enfermeria' }, c: { legajo: 'c', position: 'Cuidador Pte Menor' }, m: { legajo: 'm', position: 'Mucamo' },
+    k: { legajo: 'k', position: 'Cocina y Limpieza' }, p: { legajo: 'p', position: 'Psicologia' }, q: { legajo: 'q', position: 'Psiquiatra' },
+    t: { legajo: 't', position: 'Profesor de Teatro' }, u: { legajo: 'u', position: 'Profesor de Musica' }, x: { legajo: 'x' },
+  } };
+  assert.ok(mismoGrupo(st, 'e', grupoDe(st, 'c')) && mismoGrupo(st, 'm', grupoDe(st, 'k')));
+  assert.ok(!mismoGrupo(st, 'e', grupoDe(st, 'p')) && !mismoGrupo(st, 'p', grupoDe(st, 'q')));
+  assert.ok(!mismoGrupo(st, 't', grupoDe(st, 'u')) && mismoGrupo(st, 'x', grupoDe(st, 'p')));
+  assert.ok(sinReemplazo(st, 'p') && sinReemplazo(st, 'q') && !sinReemplazo(st, 'e') && !sinReemplazo(st, 't'));
+  // Ausencia de un psicólogo: queda «ausente», no «sin cubrir».
+  const s = base();
+  s.employees['1'].position = 'Psicologia';
+  s.cronoNov = [{ id: 'z', type: 'ausencia', cron: 'A', date: '2026-12-01', key: s.cronos[0].weeks[1][0].id, who: '1', motivo: 'Enfermedad' }];
+  const it = cronDay(s, s.cronos[0], '2026-12-01').items.find((y) => y.l === '1');
+  assert.equal(it.state, 'aus');
+});
