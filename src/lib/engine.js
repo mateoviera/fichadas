@@ -26,6 +26,7 @@ export const INFO_LABELS = {
   temprana: 'Llegada temprana',
   extra: 'Horas extra',
   doble: 'Doble turno',
+  otro_horario: 'Hizo el turno en otro horario',
   sin_horario: 'Sin horario asignado',
   manual: 'Fichada manual',
 };
@@ -320,6 +321,15 @@ export function analyzeEmployee({ punches, schedule, settings = DEFAULT_SETTINGS
   return finish(rows, from, to);
 }
 
+/** Ingreso y egreso que cubren casi un turno entero (de 6 h o más) pero en otro horario: se pisan con el turno menos de la mitad. */
+function moved(inst, entry, exit) {
+  if (!inst || !entry || !exit) return false;
+  const dur = inst.end - inst.start, span = exit.t - entry.t;
+  const ov = Math.max(0, Math.min(exit.t, inst.end) - Math.max(entry.t, inst.start));
+  // Solo turnos largos (enfermería, cuidadores…): en los de pocas horas importa controlar la tardanza.
+  return dur >= 6 * 3600 && ov < dur / 2 && span >= dur * 0.75 && span <= dur * 1.5;
+}
+
 function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, outside, absent }) {
   const date = inst ? inst.date : dateKey((entry || exit).t);
   const issues = [];
@@ -342,6 +352,12 @@ function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, out
     if (!exit) issues.push('sin_egreso');
   } else if (outside) {
     issues.push('fuera');
+  } else if (moved(inst, entry, exit)) {
+    // Hizo el turno completo en otro horario (ej. le tocaba 22 a 6 y fichó 13:50 y 22:14): cuenta como su turno,
+    // sin llegada tarde, salida anticipada, temprana ni extra (no se sabe con qué horario comparar).
+    info.push('otro_horario');
+    if (holiday) info.push('feriado');
+    if (leave) info.push('licencia');
   } else {
     if (!entry) issues.push('sin_ingreso');
     if (!exit) issues.push('sin_egreso');
@@ -380,7 +396,9 @@ function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, out
   // Dentro de la tolerancia (ingreso hasta tolIn min tarde, egreso hasta tolOut min antes) se cuenta el turno completo.
   let workedMin = 0;
   if (entry && exit) {
-    workedMin = inst && !outside
+    workedMin = inst && !outside && info.includes('otro_horario')
+      ? Math.min(Math.round((exit.t - entry.t) / MIN), Math.round((inst.end - inst.start) / MIN))
+      : inst && !outside
       ? Math.max(0, Math.round(((issues.includes('anticipada') ? Math.min(exit.t, inst.end) : inst.end) - (issues.includes('tarde') ? Math.max(entry.t, inst.start) : inst.start)) / MIN))
       : Math.round((exit.t - entry.t) / MIN);
   }
@@ -426,6 +444,7 @@ function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, out
       const cnt = Math.max(0, loose - bal.extraShift - S.tolOut);
       earlyArrMin = Math.min(Math.max(0, earlyArrMin), cnt);
       extraMin = bal.extraShift + cnt - earlyArrMin;
+      if (!earlyArrMin) { const i = info.indexOf('temprana'); if (i >= 0) info.splice(i, 1); }
     }
     // Adicionales cargados en el cronograma: se informan aparte (no cambian la diferencia).
     for (const a of inst.ad || []) {
@@ -586,8 +605,9 @@ export function rotativoQuota({ schedule, from, to, isOff = () => false, isCover
     });
     month = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
   }
-  days = Math.round(days * 100) / 100;
-  return { shiftMin, days, minutes: Math.round(days * shiftMin), weeks };
+  // Se cuentan turnos enteros (todos de 8 h): el reparto de francos por semana se redondea al total más cercano.
+  days = Math.round(days);
+  return { shiftMin, days, minutes: days * shiftMin, weeks };
 }
 
 /** Texto corto para depurar / exportar. */

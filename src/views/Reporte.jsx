@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect } from 'react';
-import { useStore, monthsInData, addManualPunch } from '../lib/store.js';
+import { useStore, monthsInData, addManualPunch, setSettings } from '../lib/store.js';
 import { computeReport, STATUS_FILTERS, buildExportSheets, fmtSigned, tagText, breakdown } from '../lib/report.js';
 import { fmtTime, fmtDateShort, fmtDuration, dateKey, keyToTs, hmToMin, DAY } from '../lib/time.js';
 import { buildXlsx } from '../lib/xlsx.js';
@@ -27,7 +27,12 @@ export default function Reporte() {
   const pref = loadPref();
   const initialMonth = pref.month && (pref.month === 'custom' || months.includes(pref.month)) ? pref.month : months[0] || '';
   const [month, setMonth] = useState(initialMonth);
-  const [[from, to], setRange] = useState(pref.month === 'custom' && pref.from ? [pref.from, pref.to] : initialMonth && initialMonth !== 'custom' ? monthRange(initialMonth) : ['', '']);
+  // Hasta qué día se controla cada mes (ej. diciembre hasta el 29: los últimos días se trabaja con el programa).
+  const cierre = state.settings.fichCierre || {};
+  const rangeOf = (m) => { const [a, b] = monthRange(m); return [a, cierre[m] && cierre[m] >= a && cierre[m] <= b ? cierre[m] : b]; };
+  const [custom, setRange] = useState(pref.month === 'custom' && pref.from ? [pref.from, pref.to] : ['', '']);
+  const [from, to] = month === 'custom' ? custom : month ? rangeOf(month) : ['', ''];
+  const setCierre = (v) => { const [a, b] = monthRange(month); if (!v || v < a || v > b) return; const n = { ...cierre }; if (v === b) delete n[month]; else n[month] = v; setSettings({ fichCierre: n }); };
   const [estId, setEst] = useState(pref.estId || '');
   const [sector, setSector] = useState(pref.sector || '');
   const [q, setQ] = useState('');
@@ -40,7 +45,7 @@ export default function Reporte() {
   }, [month, from, to, estId, sector, status]);
 
   useEffect(() => {
-    if (!month && months[0]) { setMonth(months[0]); setRange(monthRange(months[0])); }
+    if (!month && months[0]) setMonth(months[0]);
   }, [months, month]);
 
   const sectors = useMemo(() => [...new Set(Object.values(state.employees).map((e) => e.sector).filter(Boolean))].sort(), [state.employees]);
@@ -48,8 +53,8 @@ export default function Reporte() {
   const t = report.total;
 
   const pickMonth = (m) => {
+    if (m === 'custom') setRange([from, to]);
     setMonth(m);
-    if (m !== 'custom') setRange(monthRange(m));
   };
   const toggle = (l) => setOpen((s) => { const n = new Set(s); n.has(l) ? n.delete(l) : n.add(l); return n; });
   const allOpen = report.list.length > 0 && report.list.every((x) => open.has(x.emp.legajo));
@@ -113,6 +118,9 @@ export default function Reporte() {
             <option value="custom">Personalizado…</option>
           </select>
         </label>
+        {month && month !== 'custom' && (
+          <label className="field" title="Los días siguientes no se controlan (por ejemplo, cuando el cierre del mes se hace con el programa)"><span>Controlar hasta el</span><input id="f-cierre" type="date" className="input" value={to} min={monthRange(month)[0]} max={monthRange(month)[1]} onChange={(e) => setCierre(e.target.value)} /></label>
+        )}
         {month === 'custom' && (
           <>
             <label className="field"><span>Desde</span><input id="f-from" type="date" className="input" value={from} onChange={(e) => setRange([e.target.value, to < e.target.value ? e.target.value : to])} /></label>
@@ -269,13 +277,13 @@ function EmployeeBlock({ x, open, onToggle, onDetail, onPrint, state }) {
                     <td className="mono nowrap">{r.inst ? r.inst.label : '—'}</td>
                     <td className="mono nowrap">
                       {r.entry ? fmtTime(r.entry.t) : '--:--'}
-                      {r.entry && r.inst && <Delta min={Math.round((r.entry.t - r.inst.start) / 60)} tol={state.settings.tolIn} />}
+                      {r.entry && r.inst && !r.info.includes('otro_horario') && <Delta min={Math.round((r.entry.t - r.inst.start) / 60)} tol={state.settings.tolIn} />}
                       {r.entry?.m && <span className="plus1" title={r.entry.m}>M</span>}
                     </td>
                     <td className="mono nowrap">
                       {r.exit ? fmtTime(r.exit.t) : '--:--'}
                       {r.nextDayExit && <span className="plus1" title={`Salida el ${dateKey(r.exit.t)}`}>+1</span>}
-                      {r.exit && r.inst && <Delta min={Math.round((r.exit.t - r.inst.end) / 60)} tol={state.settings.tolOut} exit />}
+                      {r.exit && r.inst && !r.info.includes('otro_horario') && <Delta min={Math.round((r.exit.t - r.inst.end) / 60)} tol={state.settings.tolOut} exit />}
                       {r.exit?.m && <span className="plus1" title={r.exit.m}>M</span>}
                       {r.mids.length > 0 && <span className="muted small" title={`Fichadas en el medio: ${r.mids.map((m) => fmtTime(m.t)).join(', ')}`}> · {r.mids.length} en el medio</span>}
                     </td>

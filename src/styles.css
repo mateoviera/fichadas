@@ -1115,3 +1115,8 @@ kbd { font: 500 10.5px var(--font-mono); padding: 2px 5px; border-radius: 5px; b
 .cp-nov { margin: 0; padding-left: 16px; font-size: 10px; }
 .cp-fr { font-size: 11px; margin-top: 10px; }
 .cp-foot { position: absolute; bottom: 0; left: 0; right: 0; display: flex; justify-content: space-between; font-size: 9.5px; color: #555; }
+
+/* En la computadora los cronogramas van en varias líneas (con «Todas» no entran en una y no se podía llegar a los últimos). */
+@media (min-width: 900px) {
+  .cr-chips { flex-wrap: wrap; overflow: visible; }
+}
