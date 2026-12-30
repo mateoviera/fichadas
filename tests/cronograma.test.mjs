@@ -256,20 +256,22 @@ test('grupos de reemplazo por puesto y psicólogos/psiquiatras sin reemplazo', a
   assert.equal(it.state, 'aus');
 });
 
-test('turno completo hecho en otro horario: cuenta como su turno, sin doble ni salida anticipada', () => {
+test('turno completo en otro horario: «Otro turno» (+1) y su turno queda sin hacer (−1); sin doble ni salida anticipada', () => {
   const sch = { id: 'n', type: 'fijo', blocks: [{ days: [0, 1, 2, 3, 4, 5, 6], start: '22:00', end: '06:00' }] };
   const at = (d, h, m = 0) => Date.UTC(2026, 11, d, h, m) / 1000;
   const punches = [
     { e: 'A', t: at(21, 13, 50) }, { e: 'A', t: at(21, 22, 14) }, // le tocaba 22 a 6 y fichó 13:50 y 22:14
-    { e: 'A', t: at(23, 21, 48) }, { e: 'A', t: at(24, 13, 52) }, // doble real: 22 a 6 y siguió hasta las 14
+    { e: 'A', t: at(23, 21, 48) }, { e: 'A', t: at(24, 13, 52) }, // su turno de 22 a 6 y siguió hasta las 14: turno extra
   ];
   const rows = analyzeEmployee({ punches, schedule: sch, from: '2026-12-21', to: '2026-12-23', isCovered: (dk) => dk !== '2026-12-22' });
-  const a = rows.find((r) => r.date === '2026-12-21'), b = rows.find((r) => r.date === '2026-12-23');
-  assert.ok(a.info.includes('otro_horario'));
-  assert.deepEqual(a.issues, []);
-  assert.equal(a.workedMin, 480);
-  assert.equal(a.bal.nDoble, 0);
+  const otro = rows.find((r) => r.info.includes('otro_turno'));
+  assert.ok(otro && !otro.inst);
+  assert.deepEqual(otro.issues, []);
+  assert.equal(otro.bal.nFuera, 1);
+  assert.equal(otro.bal.nOtro, 1);
+  assert.equal(otro.bal.fueraExtra, 14); // 8:24 trabajadas: 24 min de más, menos 10 de tolerancia
+  assert.ok(rows.some((r) => r.date === '2026-12-21' && r.issues.includes('ausente')));
+  const b = rows.find((r) => r.date === '2026-12-23' && r.inst);
   assert.equal(b.bal.nDoble, 1);
-  const s = summarize(rows);
-  assert.equal(s.nDoble, 1);
+  assert.ok(!rows.some((r) => r.issues.includes('anticipada')));
 });

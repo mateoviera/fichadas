@@ -226,14 +226,14 @@ export function breakdown(s) {
   const days = (n) => `${n} ${n === 1 ? 'día' : 'días'}`;
   const hm = (m) => fmtDuration(m);
   const deMas = s.nPagar + s.nFranco + s.nDoble + s.nFuera;
-  const deMasWhy = [s.nPagar && `${s.nPagar} a pagar`, s.nFranco && `${s.nFranco} franco a favor`, s.nDoble && `${s.nDoble} doble`, s.nFuera && `${s.nFuera} fuera de horario`].filter(Boolean).join(', ');
+  const deMasWhy = [s.nPagar && `${s.nPagar} a pagar`, s.nFranco && `${s.nFranco} franco a favor`, s.nDoble && `${s.nDoble} turno extra`, s.nOtro && `${s.nOtro} otro turno`, s.nFuera - (s.nOtro || 0) && `${s.nFuera - (s.nOtro || 0)} fuera de horario`].filter(Boolean).join(', ');
   const devDif = s.devAplicada - s.ncDev;
   const dif = [
     { label: 'Turnos que debía fichar', value: T(s.nTocan) },
     { label: 'Turnos que fichó completos', value: String(s.nCompletos), hide: !s.nCompletos },
     { label: 'Turnos que fichó a medias (solo entrada o solo salida)', value: String(s.incompleto), hide: !s.incompleto },
     { label: 'Turnos que no fichó (falta sin aviso)', value: String(s.ausente || 0), hide: !!s.quota || !s.ausente },
-    { label: `Turnos de más${deMasWhy ? ` (${deMasWhy})` : ' (dobles, coberturas)'}`, value: `+${deMas}`, hide: !deMas },
+    { label: `Turnos de más${deMasWhy ? ` (${deMasWhy})` : ' (turnos extra, coberturas)'}`, value: `+${deMas}`, hide: !deMas },
     { label: 'Francos compensatorios (no cuentan)', value: String(s.fc), muted: true, hide: !s.fc },
     { label: 'Coberturas sin compensación', value: String(s.nSin), muted: true, hide: !s.nSin },
     { label: 'Devolución de horas aplicada', value: `+${hm(devDif)}`, hide: devDif <= 0 },
@@ -250,8 +250,8 @@ export function breakdown(s) {
     { label: 'Salidas extendidas', value: `${days(s.dExt)} · ${hm(s.extra)}`, hide: !s.dExt && !s.extra },
     { label: 'Llegadas tempranas', value: `${days(s.dTemp)} · ${hm(s.temprano)}`, hide: !s.dTemp && !s.temprano },
     { label: 'Cargadas en el cronograma', value: hm(s.extraDm), hide: !s.extraDm },
-    { label: 'Fuera de horario', value: hm(s.fueraExtra), hide: !s.fueraExtra },
-    { label: 'Turno doble → diferencia', value: `−${hm(s.extraShift)}`, muted: true, hide: !s.extraShift },
+    { label: 'Otro turno o fuera de horario', value: hm(s.fueraExtra), hide: !s.fueraExtra },
+    { label: 'Turno extra → diferencia', value: `−${hm(s.extraShift)}`, muted: true, hide: !s.extraShift },
     { label: 'Total', value: hm(s.horasExtra), tot: true },
   ];
   const trab = [
