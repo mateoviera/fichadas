@@ -226,7 +226,7 @@ export function breakdown(s) {
   const days = (n) => `${n} ${n === 1 ? 'día' : 'días'}`;
   const hm = (m) => fmtDuration(m);
   const deMas = s.nPagar + s.nFranco + s.nDoble + s.nFuera;
-  const deMasWhy = [s.nPagar && `${s.nPagar} a pagar`, s.nFranco && `${s.nFranco} franco a favor`, s.nDoble && `${s.nDoble} turno extra`, s.nOtro && `${s.nOtro} otro turno`, s.nFuera - (s.nOtro || 0) && `${s.nFuera - (s.nOtro || 0)} fuera de horario`].filter(Boolean).join(', ');
+  const deMasWhy = [s.nPagar && `${s.nPagar} a pagar`, s.nFranco && `${s.nFranco} franco a favor`, (s.nDoble + (s.nTExtra || 0)) && `${s.nDoble + (s.nTExtra || 0)} turno extra`, s.nOtro && `${s.nOtro} otro turno`, s.nFuera - (s.nOtro || 0) - (s.nTExtra || 0) && `${s.nFuera - (s.nOtro || 0) - (s.nTExtra || 0)} fuera de horario`].filter(Boolean).join(', ');
   const devDif = s.devAplicada - s.ncDev;
   const dif = [
     { label: 'Turnos que debía fichar', value: T(s.nTocan) },
@@ -250,7 +250,7 @@ export function breakdown(s) {
     { label: 'Salidas extendidas', value: `${days(s.dExt)} · ${hm(s.extra)}`, hide: !s.dExt && !s.extra },
     { label: 'Llegadas tempranas', value: `${days(s.dTemp)} · ${hm(s.temprano)}`, hide: !s.dTemp && !s.temprano },
     { label: 'Cargadas en el cronograma', value: hm(s.extraDm), hide: !s.extraDm },
-    { label: 'Otro turno o fuera de horario', value: hm(s.fueraExtra), hide: !s.fueraExtra },
+    { label: 'Turno extra, otro turno o fuera de horario', value: hm(s.fueraExtra), hide: !s.fueraExtra },
     { label: 'Turno extra → diferencia', value: `−${hm(s.extraShift)}`, muted: true, hide: !s.extraShift },
     { label: 'Total', value: hm(s.horasExtra), tot: true },
   ];

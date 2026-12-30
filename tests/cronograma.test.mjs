@@ -78,16 +78,16 @@ test('cronograma: turno + 8 h extra se une en un turno de 16 h y Fichadas lo tom
   assert.deepEqual(rows[0].issues, []);
 });
 
-test('fichadas: entrada 06 y salida 22 en un rotativo = doble turno, no dos ingresos', () => {
+test('fichadas: entrada 06 y salida 22 en un rotativo = su turno + un turno extra, no dos ingresos', () => {
   const rows = analyzeEmployee({
     punches: [{ e: 'x', t: toTs(2026, 11, 10, 6, 1) }, { e: 'x', t: toTs(2026, 11, 10, 22, 2) }, { e: 'x', t: toTs(2026, 11, 12, 6, 0) }, { e: 'x', t: toTs(2026, 11, 12, 14, 0) }],
     schedule: { id: 'rot', type: 'rotativo', blocks: [{ start: '06:00', end: '14:00' }, { start: '14:00', end: '22:00' }, { start: '22:00', end: '06:00' }] },
     from: '2026-11-10', to: '2026-11-12',
   });
   const d10 = rows.filter((r) => r.date === '2026-11-10');
-  assert.equal(d10.length, 1);
-  assert.ok(d10[0].info.includes('doble'));
-  assert.ok(d10[0].entry && d10[0].exit);
+  assert.equal(d10.length, 2); // dos turnos distintos: 06 a 14 y el turno extra de 14 a 22
+  assert.ok(d10[0].inst && d10[0].entry && d10[0].exit);
+  assert.ok(d10[1].info.includes('turno_extra') && d10[1].bal.nFuera === 1);
   assert.equal(rows.filter((r) => r.date === '2026-11-12').length, 1);
 });
 
@@ -263,7 +263,7 @@ test('turno completo en otro horario: «Otro turno» (+1) y su turno queda sin h
     { e: 'A', t: at(21, 13, 50) }, { e: 'A', t: at(21, 22, 14) }, // le tocaba 22 a 6 y fichó 13:50 y 22:14
     { e: 'A', t: at(23, 21, 48) }, { e: 'A', t: at(24, 13, 52) }, // su turno de 22 a 6 y siguió hasta las 14: turno extra
   ];
-  const rows = analyzeEmployee({ punches, schedule: sch, from: '2026-12-21', to: '2026-12-23', isCovered: (dk) => dk !== '2026-12-22' });
+  const rows = analyzeEmployee({ punches, schedule: sch, from: '2026-12-21', to: '2026-12-24', isCovered: (dk) => dk !== '2026-12-22' && dk !== '2026-12-24' });
   const otro = rows.find((r) => r.info.includes('otro_turno'));
   assert.ok(otro && !otro.inst);
   assert.deepEqual(otro.issues, []);
@@ -271,7 +271,8 @@ test('turno completo en otro horario: «Otro turno» (+1) y su turno queda sin h
   assert.equal(otro.bal.nOtro, 1);
   assert.equal(otro.bal.fueraExtra, 14); // 8:24 trabajadas: 24 min de más, menos 10 de tolerancia
   assert.ok(rows.some((r) => r.date === '2026-12-21' && r.issues.includes('ausente')));
-  const b = rows.find((r) => r.date === '2026-12-23' && r.inst);
-  assert.equal(b.bal.nDoble, 1);
+  // 23/12: su turno de 22 a 6 y, aparte, el turno extra de 6 a 13:52.
+  assert.ok(rows.some((r) => r.date === '2026-12-23' && r.inst && !r.issues.length));
+  assert.equal(rows.filter((r) => r.info.includes('turno_extra')).length, 1);
   assert.ok(!rows.some((r) => r.issues.includes('anticipada')));
 });

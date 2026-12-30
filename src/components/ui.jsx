@@ -49,7 +49,7 @@ export function RowPills({ r, tags = [] }) {
     const text = i === 'feriado' ? `Feriado${r.holidayName ? ` · ${r.holidayName}` : ''}` : i === 'licencia' ? r.leaveType || 'Licencia' : i === 'extra' ? `Extra +${r.extraMin}′` : i === 'temprana' ? `Temprano +${r.earlyArrMin}′` : INFO_LABELS[i];
     pills.push(<span key={i} className={`pill ${i === 'sin_horario' ? 'neutral' : 'info'}`} title={text}>{text.length > 34 ? text.slice(0, 32) + '…' : text}</span>);
   }
-  if (!r.issues.length && (r.entry || r.exit) && !r.info.includes('sin_horario') && !r.info.includes('otro_turno')) pills.unshift(<span key="ok" className="pill ok">Cumplido</span>);
+  if (!r.issues.length && (r.entry || r.exit) && !r.info.includes('sin_horario') && !r.info.includes('otro_turno') && !r.info.includes('turno_extra')) pills.unshift(<span key="ok" className="pill ok">Cumplido</span>);
   tags.forEach((t, i) => pills.push(<span key={`t${i}`} className={`pill ${t.kind}`} title={t.title}>{t.text}</span>));
   return <span className="row" style={{ gap: 4 }}>{pills}</span>;
 }

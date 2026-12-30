@@ -27,6 +27,7 @@ export const INFO_LABELS = {
   extra: 'Horas extra',
   doble: 'Turno extra',
   otro_turno: 'Otro turno',
+  turno_extra: 'Turno extra',
   sin_horario: 'Sin horario asignado',
   manual: 'Fichada manual',
 };
@@ -307,6 +308,19 @@ export function analyzeEmployee({ punches, schedule, settings = DEFAULT_SETTINGS
   }
   if (doubled.size) rows = rows.filter((r) => !doubled.has(r));
 
+  // Turno de más pegado al suyo (ej. 22 a 6 y siguió hasta las 14): son dos turnos distintos. Queda su turno
+  // (hasta el fin del horario) y aparte un «Turno extra» (desde ahí), que suma un turno de más.
+  rows = rows.flatMap((r) => {
+    if (!r.inst || !r.entry || !r.exit || !r.bal?.nDoble) return [r];
+    const after = r.exit.t - r.inst.end, before = r.inst.start - r.entry.t;
+    const cut = (t) => ({ e: r.entry.e, t, v: true }); // fichada virtual en el corte entre los dos turnos
+    const opt = { mids: [], S, holidays, leaves };
+    if (after >= before) {
+      return [makeRow({ ...opt, inst: r.inst, entry: r.entry, exit: cut(r.inst.end) }), makeRow({ ...opt, inst: null, entry: cut(r.inst.end), exit: r.exit, outside: true, otro: 'extra' })];
+    }
+    return [makeRow({ ...opt, inst: null, entry: r.entry, exit: cut(r.inst.start), outside: true, otro: 'extra' }), makeRow({ ...opt, inst: r.inst, entry: cut(r.inst.start), exit: r.exit })];
+  });
+
   // Turno completo fichado en otro horario (sin cargar en el cronograma): queda como «Otro turno» (un turno de más,
   // sin llegada tarde ni salida anticipada) y su propio turno queda sin hacer.
   rows = rows.map((r) => {
@@ -340,7 +354,7 @@ function moved(inst, entry, exit) {
 
 function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, outside, absent, otro }) {
   // Fuera de horario con un turno completo (6 h o más, ej. una cobertura sin cargar): es «Otro turno», no un error.
-  if (outside && entry && exit && exit.t - entry.t >= 6 * 3600) otro = true;
+  if (outside && !otro && entry && exit && exit.t - entry.t >= 6 * 3600) otro = true;
   const date = inst ? inst.date : dateKey((entry || exit).t);
   const issues = [];
   const info = [];
@@ -361,7 +375,7 @@ function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, out
     info.push('sin_horario');
     if (!exit) issues.push('sin_egreso');
   } else if (outside) {
-    if (otro) { info.push('otro_turno'); if (holiday) info.push('feriado'); } else issues.push('fuera');
+    if (otro) { info.push(otro === 'extra' ? 'turno_extra' : 'otro_turno'); if (holiday) info.push('feriado'); } else issues.push('fuera');
   } else if (moved(inst, entry, exit)) {
     // Hizo el turno completo en otro horario (ej. le tocaba 22 a 6 y fichó 13:50 y 22:14): cuenta como su turno,
     // sin llegada tarde, salida anticipada, temprana ni extra (no se sabe con qué horario comparar).
@@ -426,14 +440,14 @@ function makeRow({ inst, entry, exit, mids, S, holidays, leaves, noSchedule, out
   // El franco compensatorio no es falta, pero descuenta el turno que no se trabajó (devuelve un franco a favor).
   const fc = !!(leave && leave.type === FRANCO_COMP);
   const excused = absent && (holiday || (leave && !fc));
-  const bal = { credit: 0, pagar: 0, franco: 0, dev: 0, sinComp: 0, extraDm: 0, nPagar: 0, nFranco: 0, nDev: 0, nSin: 0, extraShift: 0, nDoble: 0, fc: absent && fc && !holiday ? 1 : 0, fueraMin: 0, nFuera: 0, nOtro: 0, fueraExtra: 0, a50: 0, a100: 0, aNoche: 0, aFer: 0, aFra: 0, nFra: 0 };
+  const bal = { credit: 0, pagar: 0, franco: 0, dev: 0, sinComp: 0, extraDm: 0, nPagar: 0, nFranco: 0, nDev: 0, nSin: 0, extraShift: 0, nDoble: 0, fc: absent && fc && !holiday ? 1 : 0, fueraMin: 0, nFuera: 0, nOtro: 0, nTExtra: 0, fueraExtra: 0, a50: 0, a100: 0, aNoche: 0, aFer: 0, aFra: 0, nFra: 0 };
   if (outside) {
     // Trabajó fuera de su horario (ej. una cobertura sin cargar): cada 8 h son un turno de más; el resto, horas extra.
     bal.nFuera = Math.floor(workedMin / FULL_SHIFT);
     if (otro) bal.nFuera = Math.max(1, bal.nFuera); // un turno completo en otro horario es un turno de más
     bal.fueraMin = bal.nFuera * FULL_SHIFT;
     bal.fueraExtra = otro ? Math.max(0, workedMin - bal.fueraMin - S.tolOut) : workedMin - bal.fueraMin;
-    if (otro) bal.nOtro = bal.nFuera;
+    if (otro === 'extra') bal.nTExtra = bal.nFuera; else if (otro) bal.nOtro = bal.nFuera;
   } else if (!inst) bal.credit = workedMin;
   else if (complete) {
     bal.credit = ownMin;
@@ -540,7 +554,7 @@ export function summarize(rows) {
   return balance(s);
 }
 
-const BAL_KEYS = ['credit', 'pagar', 'franco', 'dev', 'sinComp', 'extraDm', 'nPagar', 'nFranco', 'nDev', 'nSin', 'extraShift', 'nDoble', 'fc', 'fueraMin', 'nFuera', 'nOtro', 'fueraExtra', 'a50', 'a100', 'aNoche', 'aFer', 'aFra', 'nFra'];
+const BAL_KEYS = ['credit', 'pagar', 'franco', 'dev', 'sinComp', 'extraDm', 'nPagar', 'nFranco', 'nDev', 'nSin', 'extraShift', 'nDoble', 'fc', 'fueraMin', 'nFuera', 'nOtro', 'nTExtra', 'fueraExtra', 'a50', 'a100', 'aNoche', 'aFer', 'aFra', 'nFra'];
 
 /**
  * Las tres cifras del resumen (se recalculan si cambia lo esperado, como en los rotativos):

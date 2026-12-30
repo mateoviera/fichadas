@@ -276,14 +276,14 @@ function EmployeeBlock({ x, open, onToggle, onDetail, onPrint, state }) {
                     <td className="nowrap">{fmtDateShort(r.date)}</td>
                     <td className="mono nowrap">{r.inst ? r.inst.label : '—'}</td>
                     <td className="mono nowrap">
-                      {r.entry ? fmtTime(r.entry.t) : '--:--'}
-                      {r.entry && r.inst && !r.info.includes('otro_horario') && <Delta min={Math.round((r.entry.t - r.inst.start) / 60)} tol={state.settings.tolIn} />}
+                      {r.entry ? (r.entry.v ? <span className="muted" title="Sin fichada: es el corte entre su turno y el turno extra">{fmtTime(r.entry.t)}</span> : fmtTime(r.entry.t)) : '--:--'}
+                      {r.entry && !r.entry.v && r.inst && <Delta min={Math.round((r.entry.t - r.inst.start) / 60)} tol={state.settings.tolIn} />}
                       {r.entry?.m && <span className="plus1" title={r.entry.m}>M</span>}
                     </td>
                     <td className="mono nowrap">
-                      {r.exit ? fmtTime(r.exit.t) : '--:--'}
+                      {r.exit ? (r.exit.v ? <span className="muted" title="Sin fichada: es el corte entre su turno y el turno extra">{fmtTime(r.exit.t)}</span> : fmtTime(r.exit.t)) : '--:--'}
                       {r.nextDayExit && <span className="plus1" title={`Salida el ${dateKey(r.exit.t)}`}>+1</span>}
-                      {r.exit && r.inst && !r.info.includes('otro_horario') && <Delta min={Math.round((r.exit.t - r.inst.end) / 60)} tol={state.settings.tolOut} exit />}
+                      {r.exit && !r.exit.v && r.inst && <Delta min={Math.round((r.exit.t - r.inst.end) / 60)} tol={state.settings.tolOut} exit />}
                       {r.exit?.m && <span className="plus1" title={r.exit.m}>M</span>}
                       {r.mids.length > 0 && <span className="muted small" title={`Fichadas en el medio: ${r.mids.map((m) => fmtTime(m.t)).join(', ')}`}> · {r.mids.length} en el medio</span>}
                     </td>

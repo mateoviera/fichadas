@@ -116,7 +116,7 @@ test('rotativo: un turno de 16 h sin cargar pasa 8 h a la diferencia, no a horas
   const s = computeReport(st, { from: '2026-11-01', to: '2026-11-30' }).list[0].summary;
   assert.equal(s.quota.days, 23);
   assert.equal(s.diferencia, 480); // 23 turnos justos + el doble del 10/11
-  assert.equal(s.nDoble, 1);
+  assert.equal(s.nTExtra, 1); // el 10/11: su turno y, aparte, un turno extra
   assert.equal(s.horasExtra, 20); // la salida 14:30 del 12/11: 30 min, pasados los 10 de tolerancia suman 20
 });
 
